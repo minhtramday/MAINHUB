@@ -1,21 +1,21 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
 -- File: attack.txt
--- Version: 1.0.0
+-- Version: 1.1.0
 --
--- LOAD:
+-- MENU CHỈ CẦN 1 NÚT:
 --   local AttackNear = loadstring(game:HttpGet("RAW_URL"))()
+--   AddToggle("Auto Đánh Xa", function(state)
+--       if state then AttackNear.Start() else AttackNear.Stop() end
+--   end)
 --
--- MENU GỌI:
---   AttackNear.Start({ Radius = 100 })       -- bật
---   AttackNear.Stop()                        -- tắt
---   AttackNear.SetConfig({ Interval = 0.06 })-- đổi khi đang chạy
---   AttackNear.GetConfig()                   -- đọc config
---   AttackNear.IsRunning()                   -- bool
---   AttackNear.AttackOnce()                  -- đánh 1 lần
+-- Khi bật: cầm vũ khí gì cũng đánh quái trong tầm (Melee/Sword/Gun đều được).
+-- Khi tắt: dừng hoàn toàn.
 --
--- LƯU Ý: File này KHÔNG tự chạy gì cả.
---        Phải gọi Start() từ menu mới hoạt động.
+-- API THÊM (optional):
+--   AttackNear.SetConfig({ Radius = 150 })   -- đổi tầm đánh
+--   AttackNear.SetConfig({ Interval = 0.06 }) -- đổi tốc độ
+--   AttackNear.IsRunning()                    -- kiểm tra trạng thái
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -31,15 +31,15 @@ local RE_Hit    = Net:WaitForChild("RE/RegisterHit")
 local CommF     = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 -- ============================================================
--- CONFIG MẶC ĐỊNH (tất cả OFF, menu quyết định bật)
+-- CONFIG MẶC ĐỊNH
 -- ============================================================
 local Config = {
-    AutoAttackNear = false,   -- luôn false khi load, Start() sẽ bật
-    Radius         = 80,
-    Interval       = 0.08,
-    WeaponType     = "Melee", -- "Melee" | "Sword" | "Blox Fruit" | "Gun" | ""
-    AutoEquip      = true,
-    AutoHaki       = true,
+    AutoAttackNear = false,   -- luôn false khi load, Start() mới bật
+    Radius         = 80,      -- tầm đánh
+    Interval       = 0.08,    -- tốc độ (giây)
+    WeaponType     = "",      -- "" = CẦM GÌ ĐÁNH NẤY (không quan tâm loại)
+    AutoEquip      = true,    -- nếu không cầm gì → tự cầm 1 tool bất kỳ
+    AutoHaki       = true,    -- tự bật Buso
 }
 
 -- ============================================================
@@ -65,28 +65,25 @@ local function getAliveCharacter()
     return char, hum, hrp
 end
 
+-- Trả về tool đang cầm. Nếu không cầm gì + AutoEquip = bật → lấy 1 tool bất kỳ trong backpack.
 local function resolveWeapon(char)
     local eq = char:FindFirstChildOfClass("Tool")
-    if eq and (not Config.WeaponType or Config.WeaponType == "" or eq.ToolTip == Config.WeaponType) then
-        return eq
+    if eq then
+        return eq  -- đang cầm gì thì dùng cái đó, không check loại
     end
-    local bp = LP:FindFirstChild("Backpack")
-    if bp then
-        for _, item in ipairs(bp:GetChildren()) do
-            if item:IsA("Tool") and Config.WeaponType and Config.WeaponType ~= "" and item.ToolTip == Config.WeaponType then
-                return item
-            end
+    if Config.AutoEquip then
+        local bp = LP:FindFirstChild("Backpack")
+        if bp then
+            return bp:FindFirstChildOfClass("Tool")
         end
     end
-    return eq or (bp and bp:FindFirstChildOfClass("Tool"))
+    return nil
 end
 
 local function prepareWeaponAndHaki(char, hum)
-    if Config.AutoEquip then
-        local weapon = resolveWeapon(char)
-        if weapon and weapon.Parent ~= char then
-            pcall(function() hum:EquipTool(weapon) end)
-        end
+    local weapon = resolveWeapon(char)
+    if weapon and weapon.Parent ~= char then
+        pcall(function() hum:EquipTool(weapon) end)
     end
     if Config.AutoHaki then
         local now = os.clock()
@@ -150,12 +147,12 @@ local function stepAttackNear()
 end
 
 -- ============================================================
--- PUBLIC API (menu gọi những hàm này)
+-- PUBLIC API
 -- ============================================================
 local Module = {}
 
--- Bật auto attack. Có thể truyền config override.
--- VD: Module.Start({ Radius = 120, Interval = 0.06 })
+-- Bật auto attack (gọi từ toggle ON)
+-- Có thể truyền config override: Module.Start({ Radius = 120 })
 function Module.Start(override)
     if override then
         for k, v in pairs(override) do
@@ -178,7 +175,7 @@ function Module.Start(override)
     end)
 end
 
--- Tắt auto attack
+-- Tắt auto attack (gọi từ toggle OFF)
 function Module.Stop()
     _running = false
     Config.AutoAttackNear = false
@@ -189,7 +186,6 @@ function Module.Stop()
 end
 
 -- Đổi config khi đang chạy (không cần Stop/Start lại)
--- VD: Module.SetConfig({ Radius = 150 })
 function Module.SetConfig(cfg)
     if not cfg then return end
     for k, v in pairs(cfg) do
@@ -209,7 +205,7 @@ function Module.IsRunning()
     return _running
 end
 
--- Đánh 1 lần (dùng cho nút "Attack Now" trong menu)
+-- Đánh 1 lần (dùng cho nút "Attack Now" nếu muốn)
 function Module.AttackOnce()
     stepAttackNear()
 end
