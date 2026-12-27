@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP (MOBILE FIXED 100%)
+-- MAINHUB - FEATURE: ESP (FIXED START ORDER)
 -- File: esp.txt
--- Version: 2.3.0
+-- Version: 2.4.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -255,9 +255,9 @@ function Module.Start(override)
             if Config[k] ~= nil then Config[k] = v end
         end
     end
+    Config.Active = true
     if _running then return Module end
     _running = true
-    Config.Active = true
     _thread = task.spawn(espLoop)
     return Module
 end
