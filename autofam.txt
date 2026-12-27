@@ -1,7 +1,8 @@
 -- ============================================================
 -- MAINHUB - AUTO FARM LEVEL
 -- File: autofam.txt
--- Version: 8.0.0 (CompleteQuest tại chỗ + nhận quest mới tại chỗ)
+-- Version: 9.0.0
+-- Fix: nhận quest mới tức thì sau 8/8, không kẹt 7/8 khi lên cấp
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,7 +17,7 @@ local PG = LP:WaitForChild("PlayerGui")
 local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    AttackRadius = 45,
+    AttackRadius = 28,     -- bán kính gọn để ưu tiên con ngay dưới chân
     Interval = 0.08,
     FlySpeed = 130,
     HoverHeight = 12,
@@ -189,7 +190,6 @@ table.sort(Quests, function(a, b) return a.min < b.min end)
 local _running = false
 local _thread = nil
 local _lastQuestTry = 0
-local _lastCompleteTry = 0
 local _lastLevel = 0
 local _fails = 0
 local _lastDbg = 0
@@ -198,7 +198,6 @@ local _lastProg = nil
 local _state = "IDLE"
 local _stateTime = 0
 local _sawProg = false
-local _waitingNextQuestUntil = 0
 
 local _flyActive = false
 local _flyBV = nil
@@ -260,6 +259,26 @@ local function extractMobNameFromText(text)
     if n then return n:gsub("%s+$","") end
     n = text:match("Tiêu diệt%s+%d+%s+(.-)%s+%(")
     if n then return n:gsub("%s+$","") end
+    return nil
+end
+
+-- Tìm bảng Quest tương ứng với dòng chữ đang hiển thị trên UI
+-- (để khi lên cấp giữa chừng 7/8 vẫn bám đúng con Khỉ Đột thay vì nhảy sang Pirate)
+local function findQuestByProgressText(progText)
+    if not progText then return nil end
+    local mobText = extractMobNameFromText(progText)
+    if not mobText then return nil end
+    local lowMob = string.lower(mobText)
+
+    for _, q in ipairs(Quests) do
+        local qLow = string.lower(q.mob)
+        if qLow == lowMob then return q end
+        if VN_MOB_MAP[q.mob] then
+            for _, vn in ipairs(VN_MOB_MAP[q.mob]) do
+                if string.lower(vn) == lowMob then return q end
+            end
+        end
+    end
     return nil
 end
 
@@ -498,22 +517,28 @@ local function mainLoop()
                 if lv ~= _lastLevel then
                     dlog("Level: " .. lv, true)
                     _lastLevel = lv
-                    if _state == "ACTIVE" then _state = "IDLE" end
+                    -- KHÔNG reset state khi đang làm quest dở (VD 7/8 Khỉ Đột lên cấp 30)
+                    -- Chỉ đổi quest sau khi hoàn thành xong quest hiện tại
                 end
 
-                local q = getQuestForLevel(lv)
-                if q then
-                    local now = os.clock()
-                    if now - _lastProgCheck > 0.8 then
-                        _lastProgCheck = now
-                        _lastProg = getQuestProgress()
-                    end
-                    local prog = _lastProg
-                    if prog then _sawProg = true end
+                local now = os.clock()
+                if now - _lastProgCheck > 0.5 then
+                    _lastProgCheck = now
+                    _lastProg = getQuestProgress()
+                end
+                local prog = _lastProg
+                if prog then _sawProg = true end
 
-                    local exact, contains = buildValidNames(q, prog)
+                -- Nếu có quest đang chạy trên UI thì ưu tiên bám quest đó
+                local activeQ = nil
+                if prog then
+                    activeQ = findQuestByProgressText(prog.text)
+                end
+                local targetQ = activeQ or getQuestForLevel(lv)
+
+                if targetQ then
+                    local exact, contains = buildValidNames(targetQ, prog)
                     local targetMob, mobDist = findNearestValidMob(r.Position, exact, contains)
-                    local distArea = (r.Position - q.mobPos).Magnitude
 
                     if now - _lastDbg > 3 then
                         _lastDbg = now
@@ -529,44 +554,50 @@ local function mainLoop()
                             _state = "ACTIVE"
                             _stateTime = now
                             dlog("✓ Có quest: "..tostring(prog.text), true)
-                        elseif now - _lastQuestTry > 3 then
-                            -- NHẬN QUEST TẠI CHỖ (KHÔNG BAY TỚI NPC)
-                            _lastQuestTry = now
-                            dlog("→ Nhận quest tại chỗ: "..q.name.." L"..q.lv, true)
-                            local ok = pcall(function()
-                                CommF:InvokeServer("StartQuest", q.name, q.lv)
-                            end)
-                            if ok then
-                                _fails = 0
-                                dlog("✅ Đã gửi StartQuest", true)
-                                _state = "ACTIVE"
-                                _stateTime = os.clock()
-                                _sawProg = false
-                                _waitingNextQuestUntil = os.clock() + 1.2
-                            else
-                                _fails = _fails + 1
-                                dlog("❌ StartQuest lỗi")
+                        else
+                            -- Nhận quest mới ngay tại chỗ (không bay về NPC)
+                            if now - _lastQuestTry > 1.2 then
+                                _lastQuestTry = now
+                                dlog("→ Nhận quest mới tại chỗ: "..targetQ.name.." L"..targetQ.lv, true)
+                                local ok = pcall(function()
+                                    CommF:InvokeServer("StartQuest", targetQ.name, targetQ.lv)
+                                end)
+                                if ok then
+                                    _fails = 0
+                                    dlog("✅ Đã gửi StartQuest", true)
+                                    _state = "ACTIVE"
+                                    _stateTime = os.clock()
+                                    _sawProg = false
+                                    _lastProg = nil
+                                else
+                                    _fails = _fails + 1
+                                end
                             end
                         end
 
                     elseif _state == "ACTIVE" then
-                        local done = false
+                        local justFinished = false
                         if prog and prog.cur >= prog.max then
-                            done = true
-                            dlog("✓ Quest xong ("..prog.cur.."/"..prog.max..")", true)
-                        elseif not prog and _sawProg and (now - _stateTime > 3) then
-                            done = true
-                            dlog("✓ Quest xong (UI ẩn)", true)
+                            justFinished = true
+                            dlog("✓ Đủ "..prog.cur.."/"..prog.max.." → tự hoàn thành", true)
+                        elseif not prog and _sawProg then
+                            justFinished = true
+                            dlog("✓ Quest biến mất → xong", true)
                         end
 
-                        if done then
+                        if justFinished then
                             stopAttackModule()
-                            _state = "DONE"
-                            _stateTime = now
-                        elseif not _sawProg and (now - _stateTime > 15) then
-                            stopAttackModule()
-                            forceStopFly()
+                            _hoverMob = nil
                             _state = "IDLE"
+                            _stateTime = now
+                            _sawProg = false
+                            _lastProg = nil
+                            _lastQuestTry = 0 -- cho phép nhận quest mới ngay lập tức
+                        elseif not _sawProg and (now - _stateTime > 12) then
+                            -- 12s không thấy UI quest -> quay lại IDLE nhận lại
+                            stopAttackModule()
+                            _state = "IDLE"
+                            _lastQuestTry = 0
                         else
                             enableFly()
                             if targetMob then
@@ -575,7 +606,7 @@ local function mainLoop()
                                 local hoverPos = mpart and (mpart.Position + Vector3.new(0, Config.HoverHeight, 0))
                                 local distToHover = hoverPos and (r.Position - hoverPos).Magnitude or 999
 
-                                if distToHover <= 35 then
+                                if distToHover <= 30 then
                                     startAttackModule()
                                 else
                                     stopAttackModule()
@@ -583,27 +614,7 @@ local function mainLoop()
                             else
                                 _hoverMob = nil
                                 stopAttackModule()
-                                _flyTargetPos = q.mobPos
-                            end
-                        end
-
-                    elseif _state == "DONE" then
-                        stopAttackModule()
-                        if now - _stateTime > 0.6 then
-                            if now - _lastCompleteTry > 1.5 then
-                                _lastCompleteTry = now
-                                dlog("→ CompleteQuest tại chỗ", true)
-                                pcall(function() CommF:InvokeServer("CompleteQuest") end)
-                            end
-                            -- Chờ UI quest biến mất (tối đa 4s) rồi sang IDLE để nhận quest mới tại chỗ
-                            if (not prog) or (prog and prog.cur < prog.max) then
-                                _state = "IDLE"
-                                _sawProg = false
-                                _lastQuestTry = 0
-                            elseif now - _stateTime > 4 then
-                                _state = "IDLE"
-                                _sawProg = false
-                                _lastQuestTry = 0
+                                _flyTargetPos = targetQ.mobPos
                             end
                         end
                     end
@@ -647,7 +658,6 @@ function M.Start(cfg)
     _running = true
     _fails = 0
     _lastQuestTry = 0
-    _lastCompleteTry = 0
     _lastLevel = 0
     _lastDbg = 0
     _lastProgCheck = 0
