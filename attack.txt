@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
 -- File: attack.txt
--- Version: 1.5.0
+-- Version: 1.6.0 (bắn hitbox từng con — không sót damage)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -63,39 +63,48 @@ local function prepareWeaponAndHaki(char, hum)
     end
 end
 
-local function attackAllInRadius(origin, radius)
+-- Bắn attack cho từng mob riêng biệt trong bán kính
+local function attackEachMob(origin, radius)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return 0 end
 
-    local hitTargets = {}
-    local closestAnchor = nil
-    local closestDist = math.huge
-
+    local mobsInRange = {}
     for _, mob in ipairs(enemies:GetChildren()) do
         local mhrp = mob:FindFirstChild("HumanoidRootPart")
         local mhum = mob:FindFirstChildOfClass("Humanoid")
         if mhrp and mhum and mhum.Health > 0 then
             local dist = (mhrp.Position - origin).Magnitude
             if dist <= radius then
-                if dist < closestDist then
-                    closestDist = dist
-                    closestAnchor = mob:FindFirstChild("Head") or mhrp
-                end
-                for _, part in ipairs(mob:GetChildren()) do
-                    if part:IsA("BasePart") then
-                        table.insert(hitTargets, { mob, part })
-                    end
-                end
+                table.insert(mobsInRange, { mob = mob, dist = dist })
             end
         end
     end
 
-    if #hitTargets == 0 or not closestAnchor then return 0 end
+    if #mobsInRange == 0 then return 0 end
+    table.sort(mobsInRange, function(a, b) return a.dist < b.dist end)
 
     RE_Attack:FireServer(1e-9)
-    local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(os.clock() * 1000))
-    RE_Hit:FireServer(closestAnchor, hitTargets, {}, tag)
-    return #hitTargets
+
+    local now = os.clock()
+    local hitCount = 0
+    for i, item in ipairs(mobsInRange) do
+        local mob = item.mob
+        local anchor = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        if anchor then
+            local parts = {}
+            for _, p in ipairs(mob:GetChildren()) do
+                if p:IsA("BasePart") then
+                    table.insert(parts, { mob, p })
+                end
+            end
+            if #parts > 0 then
+                local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000)) .. "_" .. i
+                RE_Hit:FireServer(anchor, parts, {}, tag)
+                hitCount = hitCount + 1
+            end
+        end
+    end
+    return hitCount
 end
 
 local function stepAttackNear()
@@ -109,7 +118,7 @@ local function stepAttackNear()
 
     pcall(function()
         prepareWeaponAndHaki(char, hum)
-        attackAllInRadius(hrp.Position, tonumber(Config.Radius) or 80)
+        attackEachMob(hrp.Position, tonumber(Config.Radius) or 80)
     end)
 end
 
