@@ -1,39 +1,34 @@
 -- ============================================================
--- MAINHUB - FEATURE: TELEPORT (SEA 1)
+-- MAINHUB - FEATURE: TELEPORT (BAY TỪ TỪ)
 -- File: teleport.txt
--- Version: 1.0.0
---
--- LOAD:
---   local TP = loadstring(game:HttpGet("RAW_URL"))()
---
--- MENU GỌI:
---   TP.To("đảo sa mạc")      -- dịch chuyển theo tên
---   TP.To("dao sa mac")      -- không dấu vẫn khớp
---   TP.To("sa")              -- partial match
---   TP.ToCoord(x, y, z)      -- toạ độ thủ công
---
---   TP.SavePos()             -- lưu vị trí hiện tại
---   TP.ToSaved()             -- quay về vị trí đã lưu
---   TP.ClearSaved()          -- xoá vị trí lưu
---
---   TP.GetCurrentPos()       -- { x, y, z }
---   TP.GetSavedPos()         -- { x, y, z } hoặc nil
---   TP.GetList()             -- { [name] = Vector3, ... }
---   TP.GetListText()         -- string để show
---   TP.AddCoord(name, x, y, z)
---   TP.RemoveCoord(name)
---
--- LƯU Ý: File này KHÔNG tự chạy gì cả.
---        Phải gọi API từ menu mới hoạt động.
+-- Version: 1.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
 local LP = Players.LocalPlayer
+local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+local Config = {
+    FlySpeed      = 120,
+    ArriveDist    = 15,
+    Noclip        = true,
+    ShowDebug     = false,
+}
+
+local _running = false
+local _flyBV = nil
+local _flyConn = nil
+local _noclipConn = nil
+local _currentTargetPos = nil
+local _savedPos = nil
 
 -- ============================================================
--- DATA ĐẢO SEA 1 (đã verify)
+-- DATA ĐẢO SEA 1
 -- ============================================================
 local Islands = {
     ["đấu trường la mã"]     = Vector3.new(-1330, 12, -2842),
@@ -54,14 +49,6 @@ local Islands = {
     ["đảo trời 3"]           = Vector3.new(-7148, 5593, 512),
 }
 
--- ============================================================
--- STATE
--- ============================================================
-local _savedPos = nil
-
--- ============================================================
--- BỎ DẤU TIẾNG VIỆT (để tìm kiếm dễ)
--- ============================================================
 local NORMALIZE_MAP = {
     ["á"]="a",["à"]="a",["ả"]="a",["ã"]="a",["ạ"]="a",
     ["ă"]="a",["ắ"]="a",["ằ"]="a",["ẳ"]="a",["ẵ"]="a",["ặ"]="a",
@@ -99,9 +86,6 @@ local function normalize(s)
     return string.lower(s)
 end
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function getCharAndHRP()
     local char = LP.Character
     if not char then return nil, nil end
@@ -112,32 +96,106 @@ local function getCharAndHRP()
     return char, hrp
 end
 
-local function doPivot(pos)
+-- ============================================================
+-- FLY (thay vì PivotTo)
+-- ============================================================
+local function stopFly()
+    _currentTargetPos = nil
+    if _flyConn then pcall(function() _flyConn:Disconnect() end); _flyConn = nil end
+    if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
+    if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
+    local c, h = getCharAndHRP()
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
+    end
+    if h then
+        pcall(function()
+            h.PlatformStand = false
+            h.WalkSpeed = 16
+            h.JumpPower = 50
+        end)
+    end
+end
+
+local function startFly(targetPos)
     local char, hrp = getCharAndHRP()
-    if not char or not hrp then
-        return false, "Nhân vật không tồn tại hoặc đã chết"
+    if not char or not hrp then return false, "Nhân vật đã chết" end
+
+    -- Nếu xa hơn 3000 studs và có entrance
+    if Config.ShowDebug then
+        print("[TP] Bắt đầu bay từ từ tới:", targetPos)
     end
-    local ok, err = pcall(function()
-        char:PivotTo(CFrame.new(pos))
-    end)
-    if not ok then
-        return false, "Lỗi teleport: " .. tostring(err)
+
+    _currentTargetPos = targetPos
+    _running = true
+
+    -- Noclip
+    if Config.Noclip then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        if not _noclipConn then
+            _noclipConn = RunService.Stepped:Connect(function()
+                local cc = LP.Character
+                if not cc then return end
+                for _, p in ipairs(cc:GetDescendants()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end
+            end)
+        end
     end
-    return true, string.format("Đã đến (%.0f, %.0f, %.0f)", pos.X, pos.Y, pos.Z)
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.PlatformStand = true
+        hum.WalkSpeed = 0
+        hum.JumpPower = 0
+    end
+
+    if not _flyBV or _flyBV.Parent ~= hrp then
+        if _flyBV then _flyBV:Destroy() end
+        _flyBV = Instance.new("BodyVelocity")
+        _flyBV.Name = "MAINHUB_TeleFly"
+        _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+        _flyBV.P = 100000
+        _flyBV.Velocity = Vector3.zero
+        _flyBV.Parent = hrp
+    end
+
+    if not _flyConn then
+        _flyConn = RunService.Heartbeat:Connect(function()
+            if not _currentTargetPos then return end
+            local c2, r2 = getCharAndHRP()
+            if not c2 or not r2 then return end
+            local delta = _currentTargetPos - r2.Position
+            local dist = delta.Magnitude
+            if dist < Config.ArriveDist then
+                if _flyBV then _flyBV.Velocity = Vector3.zero end
+                stopFly()
+                return
+            end
+            local speed = Config.FlySpeed
+            if dist < 60 then speed = math.max(25, dist * 2.5) end
+            _flyBV.Velocity = delta.Unit * speed
+        end)
+    end
+
+    return true, "Đang bay..."
 end
 
 -- ============================================================
--- PUBLIC API
+-- API
 -- ============================================================
 local Module = {}
 
--- Teleport đến toạ độ bất kỳ
 function Module.ToCoord(x, y, z)
     local pos = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
-    return doPivot(pos)
+    local ok, msg = startFly(pos)
+    return ok, msg
 end
 
--- Teleport theo tên đảo (có dấu / không dấu / partial đều được)
 function Module.To(name)
     if not name or name == "" then
         return false, "Tên đảo trống"
@@ -147,30 +205,18 @@ function Module.To(name)
         return false, "Tên đảo không hợp lệ"
     end
 
-    -- 1. Exact
     for islandName, coord in pairs(Islands) do
         if normalize(islandName) == search then
-            local ok, msg = doPivot(coord)
-            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
+            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            if ok then return true, "Đang bay tới: " .. islandName end
             return false, msg
         end
     end
 
-    -- 2. Starts with
-    for islandName, coord in pairs(Islands) do
-        local norm = normalize(islandName)
-        if string.sub(norm, 1, #search) == search then
-            local ok, msg = doPivot(coord)
-            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
-            return false, msg
-        end
-    end
-
-    -- 3. Contains
     for islandName, coord in pairs(Islands) do
         if string.find(normalize(islandName), search, 1, true) then
-            local ok, msg = doPivot(coord)
-            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
+            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            if ok then return true, "Đang bay tới: " .. islandName end
             return false, msg
         end
     end
@@ -178,75 +224,40 @@ function Module.To(name)
     return false, "Không tìm thấy đảo: " .. name
 end
 
--- Lưu vị trí hiện tại
 function Module.SavePos()
     local _, hrp = getCharAndHRP()
-    if not hrp then
-        return false, "Không lấy được vị trí"
-    end
+    if not hrp then return false, "Không lấy được vị trí" end
     _savedPos = hrp.Position
     return true, string.format("Đã lưu (%d, %d, %d)",
         math.floor(_savedPos.X), math.floor(_savedPos.Y), math.floor(_savedPos.Z))
 end
 
--- Quay về vị trí đã lưu
 function Module.ToSaved()
-    if not _savedPos then
-        return false, "Chưa lưu vị trí nào"
-    end
-    return doPivot(_savedPos)
+    if not _savedPos then return false, "Chưa lưu vị trí nào" end
+    return Module.ToCoord(_savedPos.X, _savedPos.Y, _savedPos.Z)
 end
 
--- Xoá vị trí đã lưu
-function Module.ClearSaved()
-    _savedPos = nil
-end
-
--- Lấy vị trí hiện tại
+function Module.ClearSaved() _savedPos = nil end
 function Module.GetCurrentPos()
     local _, hrp = getCharAndHRP()
     if not hrp then return nil end
     local p = hrp.Position
     return { x = p.X, y = p.Y, z = p.Z }
 end
-
--- Lấy vị trí đã lưu
 function Module.GetSavedPos()
     if not _savedPos then return nil end
     return { x = _savedPos.X, y = _savedPos.Y, z = _savedPos.Z }
 end
-
--- Danh sách đảo (copy)
 function Module.GetList()
     local copy = {}
     for k, v in pairs(Islands) do copy[k] = v end
     return copy
 end
-
--- Danh sách dạng text (để show F9 hoặc UI)
-function Module.GetListText()
-    local names = {}
-    for name in pairs(Islands) do
-        table.insert(names, name)
-    end
-    table.sort(names)
-    local lines = { "=== ĐẢO SEA 1 (" .. #names .. ") ===" }
-    for _, name in ipairs(names) do
-        local c = Islands[name]
-        table.insert(lines, string.format("%-24s (%d, %d, %d)",
-            name, math.floor(c.X), math.floor(c.Y), math.floor(c.Z)))
-    end
-    return table.concat(lines, "\n")
-end
-
--- Thêm đảo mới
 function Module.AddCoord(name, x, y, z)
     if not name or name == "" then return false end
     Islands[name] = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
     return true
 end
-
--- Xoá đảo
 function Module.RemoveCoord(name)
     local search = normalize(name)
     for k in pairs(Islands) do
@@ -257,8 +268,14 @@ function Module.RemoveCoord(name)
     end
     return false
 end
-
--- Truy cập bảng data trực tiếp (đọc)
+function Module.Stop() stopFly() end
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(Config) do
+        if cfg[k] ~= nil then Config[k] = cfg[k] end
+    end
+end
+function Module.IsFlying() return _currentTargetPos ~= nil end
 Module.Islands = Islands
 
 return Module
