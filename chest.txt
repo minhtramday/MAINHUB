@@ -1,0 +1,260 @@
+-- ============================================================
+-- MAINHUB - FEATURE: AUTO CHEST FARM
+-- File: chest.txt
+-- Version: 1.0.0
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local WS = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+
+local Config = {
+    Active        = false,
+    Range         = 600,      -- bán kính tìm rương
+    FlySpeed      = 120,      -- tốc độ bay chậm tới rương
+    OpenDistance  = 10,       -- khoảng cách tới rương để bấm mở
+    ChestTypes    = {"Chest1", "Chest2", "Chest3"},
+    Noclip        = true,     -- xuyên tường khi bay
+    OpenDelay     = 0.6,      -- thời gian chờ giữa các lần mở
+    ShowDebug     = false,
+}
+
+local _running = false
+local _thread = nil
+local _flyBV = nil
+local _noclipConn = nil
+
+-- ============================================================
+-- HELPER
+-- ============================================================
+local function getChar()
+    local c = LP.Character
+    if not c then return nil, nil, nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if not h or not r or h.Health <= 0 then return nil, nil, nil end
+    return c, h, r
+end
+
+local function isTargetChest(name)
+    for _, t in ipairs(Config.ChestTypes) do
+        if name == t then return true end
+    end
+    return false
+end
+
+-- Tìm tất cả rương trong Workspace (kể cả trong folder con)
+local function findChests(origin, range)
+    local list = {}
+    for _, d in ipairs(WS:GetDescendants()) do
+        if d:IsA("BasePart") and isTargetChest(d.Name) then
+            local dist = (d.Position - origin).Magnitude
+            if dist <= range then
+                table.insert(list, { part = d, dist = dist })
+            end
+        elseif d:IsA("Model") and isTargetChest(d.Name) then
+            local p = d:FindFirstChild("HumanoidRootPart") or d:FindFirstChildWhichIsA("BasePart")
+            if p then
+                local dist = (p.Position - origin).Magnitude
+                if dist <= range then
+                    table.insert(list, { part = p, dist = dist })
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    return list
+end
+
+-- Tìm ProximityPrompt gần rương để kích hoạt
+local function tryOpenChest(chest)
+    -- 1. ProximityPrompt bên trong hoặc parent
+    local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+        or (chest.Parent and chest.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
+
+    if prompt then
+        pcall(function()
+            fireproximityprompt(prompt)
+        end)
+        return true
+    end
+
+    -- 2. Fallback: gọi sự kiện chạm (Touch)
+    local touchHandler = chest:FindFirstChild("TouchInterest")
+    if touchHandler then
+        local c, h, r = getChar()
+        if r then
+            pcall(function()
+                firetouchinterest(r, chest, 0)
+                task.wait(0.05)
+                firetouchinterest(r, chest, 1)
+            end)
+            return true
+        end
+    end
+
+    return false
+end
+
+-- ============================================================
+-- FLY + NOCLIP
+-- ============================================================
+local function enableFly()
+    local c, h, r = getChar()
+    if not c or not h or not r then return end
+
+    if Config.Noclip then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        if not _noclipConn then
+            _noclipConn = RunService.Stepped:Connect(function()
+                local cc = LP.Character
+                if not cc then return end
+                for _, p in ipairs(cc:GetDescendants()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end
+            end)
+        end
+    end
+
+    h.PlatformStand = true
+    h.WalkSpeed = 0
+    h.JumpPower = 0
+
+    if not _flyBV or _flyBV.Parent ~= r then
+        if _flyBV then pcall(function() _flyBV:Destroy() end) end
+        _flyBV = Instance.new("BodyVelocity")
+        _flyBV.Name = "MAINHUB_ChestFly"
+        _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+        _flyBV.P = 100000
+        _flyBV.Velocity = Vector3.zero
+        _flyBV.Parent = r
+    end
+end
+
+local function disableFly()
+    if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
+    if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
+    local c, h = getChar()
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
+    end
+    if h then
+        pcall(function()
+            h.PlatformStand = false
+            h.WalkSpeed = 16
+            h.JumpPower = 50
+        end)
+    end
+end
+
+local function flyToPart(targetPart, stopDist)
+    local start = os.clock()
+    while _running and os.clock() - start < 40 do
+        local c, h, r = getChar()
+        if not c or not r or not targetPart.Parent then break end
+
+        local delta = targetPart.Position - r.Position
+        local dist = delta.Magnitude
+        if dist <= stopDist then
+            if _flyBV then _flyBV.Velocity = Vector3.zero end
+            return true
+        end
+
+        enableFly()
+        if _flyBV then
+            local speed = Config.FlySpeed
+            if dist < 40 then speed = math.max(15, dist * 2.5) end
+            _flyBV.Velocity = delta.Unit * speed
+        end
+        task.wait(0.05)
+    end
+    return false
+end
+
+-- ============================================================
+-- MAIN LOOP
+-- ============================================================
+local function chestLoop()
+    local lastDebug = 0
+    while _running do
+        task.wait(0.1)
+
+        local c, h, r = getChar()
+        if c and r then
+            local chests = findChests(r.Position, Config.Range)
+            if #chests > 0 then
+                local nearest = chests[1]
+                if Config.ShowDebug and os.clock() - lastDebug > 2 then
+                    lastDebug = os.clock()
+                    print(string.format("[CHEST] Tìm thấy %d rương | Gần nhất: %s (%dm)",
+                        #chests, nearest.part.Name, math.floor(nearest.dist)))
+                end
+
+                if nearest.dist <= Config.OpenDistance then
+                    tryOpenChest(nearest.part)
+                    task.wait(Config.OpenDelay)
+                else
+                    flyToPart(nearest.part, Config.OpenDistance)
+                end
+            else
+                disableFly()
+                task.wait(0.5)
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- API
+-- ============================================================
+local Module = {}
+
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
+        end
+    end
+    if _running then return Module end
+    _running = true
+    Config.Active = true
+    _thread = task.spawn(chestLoop)
+    return Module
+end
+
+function Module.Stop()
+    _running = false
+    Config.Active = false
+    disableFly()
+    if _thread then
+        pcall(task.cancel, _thread)
+        _thread = nil
+    end
+end
+
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(Config) do
+        if Config[k] ~= nil then Config[k] = v end
+    end
+end
+
+function Module.GetConfig()
+    local cp = {}
+    for k, v in pairs(Config) do cp[k] = v end
+    return cp
+end
+
+function Module.IsRunning() return _running end
+function Module.ToggleDebug() Config.ShowDebug = not Config.ShowDebug end
+
+_G.AutoChest = Module
+return Module
