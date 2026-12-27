@@ -1,19 +1,15 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (MOB GATHER)
+-- MAINHUB - FEATURE: GOM QUÁI (KÉO VỀ CON MỐC)
 -- File: gomp.txt
--- Version: 1.0.0
---
--- API:
---   local Gom = loadstring(game:HttpGet("RAW_URL"))()
---   Gom.Start({ TargetMob = "Gorilla", Range = 200 }) -- hoặc TargetMob = {"Khỉ Đột"}
---   Gom.Start({ UseQuestName = true })                -- tự lấy tên quái từ nhiệm vụ
---   Gom.Stop()
---   Gom.SetConfig({ ... })
+-- Version: 2.0.0
+-- Cách hoạt động: Chọn 1 con đúng tên gần nhất làm mốc,
+-- kéo các con khác cùng tên về sát cạnh con mốc đó.
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
 local WS = game:GetService("Workspace")
 
 local LP = Players.LocalPlayer
@@ -21,20 +17,21 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local Config = {
     Active       = false,
-    UseQuestName = true,     -- true: tự đọc tên quái từ UI nhiệm vụ
-    TargetMob    = nil,      -- chuỗi hoặc bảng tên quái (VD: "Gorilla" / {"Khỉ Đột"})
-    Range        = 180,      -- bán kính quét quái
-    GatherRange  = 8,        -- khoảng cách gom quanh người chơi
-    Interval     = 0.05,     -- thời gian lặp (giây)
-    FreezeMobs   = true,     -- đóng băng quái để không bị kéo về
+    UseQuestName = true,    -- tự đọc tên quái từ nhiệm vụ
+    TargetMob    = nil,     -- hoặc truyền chuỗi / bảng tên quái thủ công
+    Range        = 220,     -- tầm quét quái để kéo
+    AnchorDist   = 60,      -- chỉ chọn con mốc trong phạm vi gần người chơi
+    GatherRadius = 6,       -- khoảng cách vòng tròn quanh con mốc
+    Interval     = 0.15,    -- chu kỳ gom (tránh spam server)
     ShowDebug    = false,
 }
 
 local _running = false
 local _thread = nil
-local _frozenParts = {}
 
--- Bảng map tên quái Việt - Anh (Sea 1)
+-- ============================================================
+-- MAP TÊN QUÁI VIỆT - ANH
+-- ============================================================
 local VN_MOB_MAP = {
     ["Bandit"]              = {"Cướp", "Tên cướp"},
     ["Monkey"]              = {"Khỉ"},
@@ -81,7 +78,9 @@ local function isBossName(name)
     return false
 end
 
--- Kiểm tra hiển thị GUI (bỏ qua chữ trong Chat/label ẩn)
+-- ============================================================
+-- ĐỌC TÊN QUÁI TỪ NHIỆM VỤ UI
+-- ============================================================
 local function isVisibleInTree(inst)
     local cur = inst
     while cur and cur ~= game do
@@ -101,9 +100,9 @@ local function isInChat(inst)
     return false
 end
 
--- Lấy tên quái từ dòng nhiệm vụ UI ("Đánh bại 8 Khỉ Đột (7/8)")
+local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
+
 local function extractMobFromQuestUI()
-    local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
     for _, d in ipairs(PG:GetDescendants()) do
         if d:IsA("TextLabel") and d.Text and d.Text ~= ""
            and isVisibleInTree(d) and not isInChat(d) then
@@ -121,10 +120,8 @@ local function extractMobFromQuestUI()
     return nil
 end
 
--- Chuẩn hóa danh sách tên quái mục tiêu
 local function getTargetNames()
-    local names = {}
-    local seen = {}
+    local names, seen = {}, {}
     local function add(n)
         if not n or n == "" then return end
         local low = string.lower(n)
@@ -144,12 +141,10 @@ local function getTargetNames()
         end
     end
 
-    -- Map bổ sung tên Anh/Việt
-    local expanded = {}
-    local expandedSeen = {}
+    local expanded, eSeen = {}, {}
     local function addExp(n)
         local low = string.lower(n)
-        if not expandedSeen[low] then expandedSeen[low] = true; table.insert(expanded, low) end
+        if not eSeen[low] then eSeen[low] = true; table.insert(expanded, low) end
     end
     for _, n in ipairs(names) do
         addExp(n)
@@ -170,16 +165,19 @@ local function getTargetNames()
     return expanded
 end
 
-local function isNameMatch(mobName, targetList)
-    local low = string.lower(mobName)
+local function isNameMatch(mobName, targets)
     if isBossName(mobName) then return false end
-    for _, v in ipairs(targetList) do
+    local low = string.lower(mobName)
+    for _, v in ipairs(targets) do
         if low == v then return true end
     end
     return false
 end
 
-local function getCharRoot()
+-- ============================================================
+-- LOGIC GOM QUÁI
+-- ============================================================
+local function getPlayerRoot()
     local c = LP.Character
     if not c then return nil, nil end
     local h = c:FindFirstChildOfClass("Humanoid")
@@ -188,43 +186,29 @@ local function getCharRoot()
     return c, r
 end
 
-local function unfreezeAll()
-    for part, _ in pairs(_frozenParts) do
-        if part and part.Parent then
-            pcall(function() part.Anchored = false end)
-        end
-    end
-    _frozenParts = {}
-end
-
-local function freezePart(part)
-    if not part or not part.Parent then return end
-    if not Config.FreezeMobs then return end
-    if not _frozenParts[part] then
-        _frozenParts[part] = true
-    end
-    pcall(function() part.Anchored = true end)
-end
-
--- Gom 1 mob về điểm đích
-local function moveMobTo(mob, targetPos)
+-- Kéo 1 con quái về vị trí đích (giữ nguyên độ cao Y của con mốc)
+local function pullMobNear(mob, targetPos)
     local mr = mob:FindFirstChild("HumanoidRootPart")
-    if not mr then return end
-    local head = mob:FindFirstChild("Head")
-    local offset = targetPos - mr.Position
-    if offset.Magnitude > 0.2 then
-        local newCF = CFrame.new(targetPos + Vector3.new(math.random(-2,2), 0, math.random(-2,2)))
-        local _, err = pcall(function()
-            mob:PivotTo(newCF)
-        end)
-        if err then
-            pcall(function()
-                mr.CFrame = newCF
-            end)
-        end
-    end
-    freezePart(mr)
-    if head then freezePart(head) end
+    local mh = mob:FindFirstChildOfClass("Humanoid")
+    if not mr or not mh or mh.Health <= 0 then return end
+
+    local rootPos = mr.Position
+    local dx = targetPos.X - rootPos.X
+    local dz = targetPos.Z - rootPos.Z
+    local flatDist = math.sqrt(dx*dx + dz*dz)
+
+    -- Nếu đã đứng sát vòng tròn rồi thì thôi
+    if flatDist <= Config.GatherRadius then return end
+
+    local newPos = Vector3.new(
+        targetPos.X + math.random(-2, 2),
+        targetPos.Y,
+        targetPos.Z + math.random(-2, 2)
+    )
+
+    pcall(function()
+        mob:PivotTo(CFrame.new(newPos))
+    end)
 end
 
 local function gatherLoop()
@@ -232,37 +216,49 @@ local function gatherLoop()
     while _running do
         task.wait(Config.Interval)
 
-        local char, hrp = getCharRoot()
-        if not hrp then
-            _frozenParts = {}
-        else
-            local names = getTargetNames()
+        local char, hrp = getPlayerRoot()
+        if char and hrp then
+            local targets = getTargetNames()
             local enemies = WS:FindFirstChild("Enemies")
-            if enemies and #names > 0 then
-                local origin = hrp.Position
-                local look = hrp.CFrame.LookVector
-                local flat = Vector3.new(look.X, 0, look.Z)
-                if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
-                local gatherCenter = origin + flat.Unit * Config.GatherRange
+            if enemies and #targets > 0 then
+                -- 1. Tìm con mốc (anchor) gần người chơi nhất
+                local anchorMob, anchorRoot, anchorDist = nil, nil, math.huge
+                local allValid = {}
 
-                local count = 0
                 for _, mob in ipairs(enemies:GetChildren()) do
-                    if isNameMatch(mob.Name, names) then
+                    if isNameMatch(mob.Name, targets) then
                         local mr = mob:FindFirstChild("HumanoidRootPart")
                         local mh = mob:FindFirstChildOfClass("Humanoid")
                         if mr and mh and mh.Health > 0 then
-                            local dist = (mr.Position - origin).Magnitude
-                            if dist <= Config.Range then
-                                moveMobTo(mob, gatherCenter)
-                                count = count + 1
+                            local d = (mr.Position - hrp.Position).Magnitude
+                            table.insert(allValid, { mob = mob, root = mr, dist = d })
+                            if d < anchorDist then
+                                anchorDist = d
+                                anchorMob = mob
+                                anchorRoot = mr
                             end
                         end
                     end
                 end
 
-                if Config.ShowDebug and os.clock() - lastDebug > 2 then
-                    lastDebug = os.clock()
-                    print(string.format("[GOM] Đã gom %d con | Tên: %s", count, table.concat(names, ",")))
+                -- 2. Kéo các con còn lại về sát con mốc
+                if anchorRoot and anchorDist <= Config.AnchorDist then
+                    local anchorPos = anchorRoot.Position
+                    local pulled = 0
+                    for _, item in ipairs(allValid) do
+                        if item.mob ~= anchorMob then
+                            if item.dist <= Config.Range then
+                                pullMobNear(item.mob, anchorPos)
+                                pulled = pulled + 1
+                            end
+                        end
+                    end
+
+                    if Config.ShowDebug and os.clock() - lastDebug > 2 then
+                        lastDebug = os.clock()
+                        print(string.format("[GOM] Mốc: %s (%dm) | Kéo thêm: %d con",
+                            anchorMob.Name, math.floor(anchorDist), pulled))
+                    end
                 end
             end
         end
@@ -270,7 +266,7 @@ local function gatherLoop()
 end
 
 -- ============================================================
--- PUBLIC API
+-- API
 -- ============================================================
 local Module = {}
 
@@ -281,7 +277,6 @@ function Module.Start(override)
         end
     end
     if _running then return Module end
-
     _running = true
     Config.Active = true
     _thread = task.spawn(gatherLoop)
@@ -295,16 +290,12 @@ function Module.Stop()
         pcall(task.cancel, _thread)
         _thread = nil
     end
-    unfreezeAll()
 end
 
 function Module.SetConfig(cfg)
     if not cfg then return end
-    for k, v in pairs(cfg) do
+    for k, v in pairs(Config) do
         if Config[k] ~= nil then Config[k] = v end
-    end
-    if cfg.FreezeMobs == false then
-        unfreezeAll()
     end
 end
 
@@ -315,7 +306,6 @@ function Module.GetConfig()
 end
 
 function Module.IsRunning() return _running end
-
 function Module.ToggleDebug()
     Config.ShowDebug = not Config.ShowDebug
 end
