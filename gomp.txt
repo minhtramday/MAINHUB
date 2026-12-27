@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (DÀN VÒNG TRÒN QUANH CON MỐC)
+-- MAINHUB - FEATURE: GOM QUÁI (SÁT 1 ĐIỂM)
 -- File: gomp.txt
--- Version: 2.1.0
+-- Version: 2.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,10 +16,9 @@ local Config = {
     Active       = false,
     UseQuestName = true,
     TargetMob    = nil,
-    Range        = 220,
-    AnchorDist   = 80,
-    GatherRadius = 5,
-    Interval     = 0.25,
+    Range        = 250,
+    GatherRadius = 3,     -- gom sát nhau trong bán kính 3 studs
+    Interval     = 0.2,
     ShowDebug    = false,
 }
 
@@ -164,19 +163,6 @@ local function getPlayerRoot()
     return c, r
 end
 
-local function pullMobToPos(mob, pos)
-    local mr = mob:FindFirstChild("HumanoidRootPart")
-    local mh = mob:FindFirstChildOfClass("Humanoid")
-    if not mr or not mh or mh.Health <= 0 then return end
-
-    local flatDist = Vector3.new(mr.Position.X - pos.X, 0, mr.Position.Z - pos.Z).Magnitude
-    if flatDist < 1.5 then return end
-
-    pcall(function()
-        mob:PivotTo(CFrame.new(pos))
-    end)
-end
-
 local function gatherLoop()
     local lastDebug = 0
     while _running do
@@ -187,6 +173,7 @@ local function gatherLoop()
             local targets = getTargetNames()
             local enemies = WS:FindFirstChild("Enemies")
             if enemies and #targets > 0 then
+                -- Tìm con đúng tên gần người chơi nhất làm tâm cụm
                 local anchorMob, anchorRoot, anchorDist = nil, nil, math.huge
                 local validList = {}
 
@@ -206,35 +193,30 @@ local function gatherLoop()
                     end
                 end
 
-                if anchorRoot and anchorDist <= Config.AnchorDist then
+                -- Không giới hạn AnchorDist nữa: có con mốc nào trong Range là gom
+                if anchorRoot and anchorDist <= Config.Range then
                     local anchorPos = anchorRoot.Position
-                    local others = {}
+                    local pulled = 0
+                    local angleStep = 0
                     for _, item in ipairs(validList) do
                         if item.mob ~= anchorMob and item.dist <= Config.Range then
-                            table.insert(others, item)
-                        end
-                    end
-
-                    local total = #others
-                    if total > 0 then
-                        local radius = math.max(Config.GatherRadius, 3 + total * 1.2)
-                        for i, item in ipairs(others) do
-                            local angle = (i / total) * math.pi * 2
-                            local dx = math.cos(angle) * radius
-                            local dz = math.sin(angle) * radius
+                            angleStep = angleStep + 1
+                            local angle = angleStep * (math.pi * 2 / math.max(#validList, 4))
+                            local r = Config.GatherRadius + math.random() * 1.5
                             local dest = Vector3.new(
-                                anchorPos.X + dx,
+                                anchorPos.X + math.cos(angle) * r,
                                 anchorPos.Y,
-                                anchorPos.Z + dz
+                                anchorPos.Z + math.sin(angle) * r
                             )
-                            pullMobToPos(item.mob, dest)
+                            pcall(function() item.mob:PivotTo(CFrame.new(dest)) end)
+                            pulled = pulled + 1
                         end
                     end
 
                     if Config.ShowDebug and os.clock() - lastDebug > 2 then
                         lastDebug = os.clock()
-                        print(string.format("[GOM] Mốc: %s (%dm) | Đã dàn %d con",
-                            anchorMob.Name, math.floor(anchorDist), total))
+                        print(string.format("[GOM] Mốc: %s (%dm) | Kéo: %d con | Tổng: %d",
+                            anchorMob.Name, math.floor(anchorDist), pulled, #validList))
                     end
                 end
             end
