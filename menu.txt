@@ -1,12 +1,14 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.7.0 (Fix ESP toggle hoạt động ngay lập tức)
+-- Version: 2.8.0 (Fix ESP + Fix Lag Cực Mạnh)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local WS = game:GetService("Workspace")
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
@@ -23,7 +25,6 @@ local function safeLoad(url, name)
     return res
 end
 
--- Load UI Library & tất cả feature modules
 local NovaUI     = safeLoad("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua", "NovaUI")
 local AttackNear = safeLoad(BASE_URL .. "attack.txt", "attack.txt")
 local Teleport   = safeLoad(BASE_URL .. "teleport.txt", "teleport.txt")
@@ -38,7 +39,6 @@ if not NovaUI then
     return
 end
 
--- Tạo cửa sổ chính
 local Win = NovaUI.CreateWindow({
     Title = "MAINHUB",
     Subtitle = "Blox Fruit",
@@ -48,11 +48,103 @@ local Win = NovaUI.CreateWindow({
 })
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Đánh Xa)
+-- FIX LAG HELPERS (DÙNG TOÀN CỤC)
+------------------------------------------------------------
+local _lagFixed = false
+local _savedLighting = nil
+local _savedQuality = nil
+
+local function applyMegaFixLag()
+    if _lagFixed then return end
+    _lagFixed = true
+
+    -- Lưu cấu hình cũ để khôi phục
+    _savedLighting = {
+        GlobalShadows = Lighting.GlobalShadows,
+        FogEnd = Lighting.FogEnd,
+        FogStart = Lighting.FogStart,
+        Brightness = Lighting.Brightness,
+        ClockTime = Lighting.ClockTime,
+        Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient,
+        EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+        EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+    }
+    pcall(function()
+        _savedQuality = settings().Rendering.QualityLevel
+    end)
+
+    -- 1. Tắt mọi hiệu ứng ánh sáng & khí quyển
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 1000000
+        Lighting.FogStart = 1000000
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 12
+        Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+        Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        Lighting.ExposureCompensation = 0
+    end)
+
+    -- 2. Xoá các hiệu ứng nặng trong Lighting
+    for _, child in ipairs(Lighting:GetChildren()) do
+        if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") or child:IsA("BloomEffect") or child:IsA("BlurEffect") or child:IsA("SunRaysEffect") then
+            pcall(function() child.Enabled = false end)
+        end
+    end
+
+    -- 3. Hạ chất lượng đồ họa tối đa
+    pcall(function()
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    end)
+
+    -- 4. Tắt toàn bộ hiệu ứng hạt / khói / lửa / vệt trong Workspace
+    for _, d in ipairs(WS:GetDescendants()) do
+        pcall(function()
+            if d:IsA("ParticleEmitter") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
+                d.Enabled = false
+            end
+        end)
+    end
+end
+
+local function restoreFixLag()
+    if not _lagFixed then return end
+    _lagFixed = false
+
+    pcall(function()
+        settings().Rendering.QualityLevel = _savedQuality or Enum.QualityLevel.Level05
+    end)
+
+    if _savedLighting then
+        pcall(function()
+            Lighting.GlobalShadows = _savedLighting.GlobalShadows
+            Lighting.FogEnd = _savedLighting.FogEnd
+            Lighting.FogStart = _savedLighting.FogStart
+            Lighting.Brightness = _savedLighting.Brightness
+            Lighting.ClockTime = _savedLighting.ClockTime
+            Lighting.Ambient = _savedLighting.Ambient
+            Lighting.OutdoorAmbient = _savedLighting.OutdoorAmbient
+            Lighting.EnvironmentDiffuseScale = _savedLighting.EnvironmentDiffuseScale
+            Lighting.EnvironmentSpecularScale = _savedLighting.EnvironmentSpecularScale
+        end)
+    end
+
+    for _, child in ipairs(Lighting:GetChildren()) do
+        if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
+            pcall(function() child.Enabled = true end)
+        end
+    end
+end
+
+------------------------------------------------------------
+-- TAB 1: CÀI ĐẶT (Đánh Xa + Fix Lag Cực Mạnh)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
-SettingTab:AddSection("Đánh Xa")
 
+SettingTab:AddSection("Đánh Xa")
 if AttackNear then
     SettingTab:AddToggle({
         Name = "Auto Đánh Xa",
@@ -82,6 +174,22 @@ if AttackNear then
 else
     SettingTab:AddLabel("Lỗi load attack.txt")
 end
+
+SettingTab:AddSection("Fix Lag Cực Mạnh")
+SettingTab:AddToggle({
+    Name = "Bật Fix Lag Cực Mạnh",
+    Description = "Tắt bóng đổ, sương mù, hạt, đèn, hạ đồ họa tối đa để tăng FPS",
+    Default = false,
+    Callback = function(state)
+        if state then
+            applyMegaFixLag()
+            Win:Notify("Fix Lag", "Đã bật Fix Lag Cực Mạnh!", 2)
+        else
+            restoreFixLag()
+            Win:Notify("Fix Lag", "Đã tắt Fix Lag", 2)
+        end
+    end,
+})
 
 ------------------------------------------------------------
 -- TAB 2: AUTO FARM
@@ -179,12 +287,9 @@ else
     UtilityTab:AddLabel("Lỗi load chest.txt")
 end
 
--- AUTO STATS (Dạng Toggle đa chọn)
 UtilityTab:AddSection("Auto Cộng Chỉ Số (Stats)")
-
 if AutoStats then
     local statTypes = {"Melee", "Defense", "Sword", "Gun", "Blox Fruit"}
-
     for _, statName in ipairs(statTypes) do
         UtilityTab:AddToggle({
             Name = "Cộng: " .. statName,
@@ -241,21 +346,16 @@ else
 end
 
 ------------------------------------------------------------
--- ESP (Đầy đủ: Quái, Rương, Fruit, Player, Island, Berry)
+-- ESP (Bật Toggle nào là chạy ngay lập tức)
 ------------------------------------------------------------
 UtilityTab:AddSection("ESP (Hiển Thị)")
-
 if AutoESP then
     local espFlags = {
-        Enemies = false,
-        Chests  = false,
-        Fruits  = false,
-        Players = false,
-        Islands = false,
-        Berries = false,
+        Enemies = false, Chests = false, Fruits = false,
+        Players = false, Islands = false, Berries = false,
     }
 
-    local function applyEspState()
+    local function applyEsp()
         AutoESP.SetConfig({
             ShowEnemies = espFlags.Enemies,
             ShowChests  = espFlags.Chests,
@@ -267,7 +367,11 @@ if AutoESP then
         local anyOn = espFlags.Enemies or espFlags.Chests or espFlags.Fruits
             or espFlags.Players or espFlags.Islands or espFlags.Berries
         if anyOn then
-            AutoESP.Start({ Active = true })
+            if not AutoESP.IsRunning() then
+                AutoESP.Start({ Active = true })
+            else
+                AutoESP.SetConfig({ Active = true })
+            end
         else
             AutoESP.Stop()
         end
@@ -277,60 +381,37 @@ if AutoESP then
         Name = "Enemy ESP (Quái)",
         Description = "Hiện tên, khoảng cách và thanh máu quái",
         Default = false,
-        Callback = function(state)
-            espFlags.Enemies = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Enemies = state; applyEsp() end,
     })
-
     UtilityTab:AddToggle({
         Name = "Chest ESP (Rương)",
         Description = "Hiện tên & khoảng cách các rương",
         Default = false,
-        Callback = function(state)
-            espFlags.Chests = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Chests = state; applyEsp() end,
     })
-
     UtilityTab:AddToggle({
         Name = "Fruit ESP (Trái ác quỷ)",
         Description = "Hiện tên & khoảng cách trái ác quỷ",
         Default = false,
-        Callback = function(state)
-            espFlags.Fruits = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Fruits = state; applyEsp() end,
     })
-
     UtilityTab:AddToggle({
         Name = "Player ESP (Người chơi)",
         Description = "Hiện tên, khoảng cách và thanh máu người chơi khác",
         Default = false,
-        Callback = function(state)
-            espFlags.Players = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Players = state; applyEsp() end,
     })
-
     UtilityTab:AddToggle({
         Name = "Island ESP (Đảo)",
         Description = "Hiện tên & khoảng cách các đảo trong map",
         Default = false,
-        Callback = function(state)
-            espFlags.Islands = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Islands = state; applyEsp() end,
     })
-
     UtilityTab:AddToggle({
         Name = "Berry ESP (Quả dại)",
         Description = "Hiện tên & khoảng cách Apple/Pineapple/Banana/Berry",
         Default = false,
-        Callback = function(state)
-            espFlags.Berries = state
-            applyEspState()
-        end,
+        Callback = function(state) espFlags.Berries = state; applyEsp() end,
     })
 
     UtilityTab:AddSlider({
@@ -338,14 +419,12 @@ if AutoESP then
         Min = 200, Max = 3000, Default = 1500,
         Callback = function(v) AutoESP.SetConfig({ MaxDistance = v }) end,
     })
-
     UtilityTab:AddToggle({
         Name = "Hiện Khoảng Cách",
         Description = "Hiển thị số mét trên ESP",
         Default = true,
         Callback = function(state) AutoESP.SetConfig({ ShowDistance = state }) end,
     })
-
     UtilityTab:AddToggle({
         Name = "Hiện Thanh Máu",
         Description = "Hiển thị thanh máu cho quái & người chơi",
@@ -357,7 +436,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 4: DỊCH CHUYỂN (Chọn đảo gọn)
+-- TAB 4: DỊCH CHUYỂN
 ------------------------------------------------------------
 local TeleTab = Win:AddTab("Dịch Chuyển")
 local selectedIsland = nil
@@ -451,7 +530,6 @@ if Teleport then
     end
 
     TeleTab:AddSection("Chọn Đảo & Bay Tới")
-
     selectedLabel = TeleTab:AddLabel({
         Text = "Chưa chọn đảo nào",
         Color = Color3.fromRGB(150, 155, 175),
@@ -511,6 +589,7 @@ InfoTab:AddButton({
 -- CLEANUP
 ------------------------------------------------------------
 _G.MAINHUB_STOP = function()
+    pcall(function() restoreFixLag() end)
     pcall(function() if AttackNear then AttackNear.Stop() end end)
     pcall(function() if Teleport then Teleport.Stop() end end)
     pcall(function() if AutoFarm then AutoFarm.Stop() end end)
