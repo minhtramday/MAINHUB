@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - AUTO FARM LEVEL (CLEAN - NO FILTER)
+-- MAINHUB - AUTO FARM LEVEL
 -- File: autofam.txt
--- Version: 7.1.0
+-- Version: 8.0.0 (CompleteQuest tại chỗ + nhận quest mới tại chỗ)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,7 +16,7 @@ local PG = LP:WaitForChild("PlayerGui")
 local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    AttackRadius = 45,     -- bán kính truyền vào attack.txt (nhỏ để hit đúng quái gần)
+    AttackRadius = 45,
     Interval = 0.08,
     FlySpeed = 130,
     HoverHeight = 12,
@@ -102,7 +102,7 @@ local function dlog(msg, important)
 end
 
 -- ============================================================
--- TÊN QUÁI VIỆT - ANH (chỉ dùng để tìm đúng quái cho hover)
+-- TÊN QUÁI VIỆT - ANH
 -- ============================================================
 local VN_MOB_MAP = {
     ["Bandit"]              = {"Cướp", "Tên cướp"},
@@ -189,6 +189,7 @@ table.sort(Quests, function(a, b) return a.min < b.min end)
 local _running = false
 local _thread = nil
 local _lastQuestTry = 0
+local _lastCompleteTry = 0
 local _lastLevel = 0
 local _fails = 0
 local _lastDbg = 0
@@ -197,6 +198,7 @@ local _lastProg = nil
 local _state = "IDLE"
 local _stateTime = 0
 local _sawProg = false
+local _waitingNextQuestUntil = 0
 
 local _flyActive = false
 local _flyBV = nil
@@ -329,7 +331,7 @@ local function findNearestValidMob(originPos, exact, contains)
 end
 
 -- ============================================================
--- ATTACK MODULE CONTROL (KHÔNG FILTER — chỉ bật/tắt + set Radius)
+-- ATTACK MODULE
 -- ============================================================
 local function stopAttackModule()
     if _attackStarted and AttackModule and AttackModule.Stop then
@@ -496,8 +498,9 @@ local function mainLoop()
                 if lv ~= _lastLevel then
                     dlog("Level: " .. lv, true)
                     _lastLevel = lv
-                    if _state == "ACTIVE" or _state == "DONE" then _state = "IDLE" end
+                    if _state == "ACTIVE" then _state = "IDLE" end
                 end
+
                 local q = getQuestForLevel(lv)
                 if q then
                     local now = os.clock()
@@ -527,11 +530,9 @@ local function mainLoop()
                             _stateTime = now
                             dlog("✓ Có quest: "..tostring(prog.text), true)
                         elseif now - _lastQuestTry > 3 then
+                            -- NHẬN QUEST TẠI CHỖ (KHÔNG BAY TỚI NPC)
                             _lastQuestTry = now
-                            dlog("→ Bay tới NPC nhận quest", true)
-                            flyToPos(q.npc, q.entrance)
-                            if not _running then break end
-                            task.wait(0.3)
+                            dlog("→ Nhận quest tại chỗ: "..q.name.." L"..q.lv, true)
                             local ok = pcall(function()
                                 CommF:InvokeServer("StartQuest", q.name, q.lv)
                             end)
@@ -541,8 +542,10 @@ local function mainLoop()
                                 _state = "ACTIVE"
                                 _stateTime = os.clock()
                                 _sawProg = false
+                                _waitingNextQuestUntil = os.clock() + 1.2
                             else
                                 _fails = _fails + 1
+                                dlog("❌ StartQuest lỗi")
                             end
                         end
 
@@ -573,7 +576,6 @@ local function mainLoop()
                                 local distToHover = hoverPos and (r.Position - hoverPos).Magnitude or 999
 
                                 if distToHover <= 35 then
-                                    -- Đã hover đúng trên đầu quái → gọi attack.txt
                                     startAttackModule()
                                 else
                                     stopAttackModule()
@@ -587,17 +589,22 @@ local function mainLoop()
 
                     elseif _state == "DONE" then
                         stopAttackModule()
-                        if now - _stateTime > 0.8 then
-                            dlog("→ Về NPC trả quest", true)
-                            _hoverMob = nil
-                            flyToPos(q.npc, q.entrance)
-                            if not _running then break end
-                            task.wait(0.3)
-                            pcall(function() CommF:InvokeServer("CompleteQuest") end)
-                            task.wait(0.8)
-                            _state = "IDLE"
-                            _sawProg = false
-                            _lastQuestTry = os.clock()
+                        if now - _stateTime > 0.6 then
+                            if now - _lastCompleteTry > 1.5 then
+                                _lastCompleteTry = now
+                                dlog("→ CompleteQuest tại chỗ", true)
+                                pcall(function() CommF:InvokeServer("CompleteQuest") end)
+                            end
+                            -- Chờ UI quest biến mất (tối đa 4s) rồi sang IDLE để nhận quest mới tại chỗ
+                            if (not prog) or (prog and prog.cur < prog.max) then
+                                _state = "IDLE"
+                                _sawProg = false
+                                _lastQuestTry = 0
+                            elseif now - _stateTime > 4 then
+                                _state = "IDLE"
+                                _sawProg = false
+                                _lastQuestTry = 0
+                            end
                         end
                     end
 
@@ -640,6 +647,7 @@ function M.Start(cfg)
     _running = true
     _fails = 0
     _lastQuestTry = 0
+    _lastCompleteTry = 0
     _lastLevel = 0
     _lastDbg = 0
     _lastProgCheck = 0
@@ -684,6 +692,7 @@ function M.GetConfig()
 end
 
 function M.IsRunning() return _running end
+
 function M.ToggleDebug()
     Config.ShowDebug = not Config.ShowDebug
     if debugGui then debugGui.Enabled = Config.ShowDebug end
