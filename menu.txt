@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.3.0 (Gọn đảo + Stats đầy đủ chọn loại & số điểm)
+-- Version: 2.4.0 (bọc pcall, không bị chết giữa chừng)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -12,14 +12,29 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
 
-local NovaUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua"))()
+local function safeLoad(url, name)
+    local ok, res = pcall(function()
+        return loadstring(game:HttpGet(url))()
+    end)
+    if not ok or not res then
+        warn("[MAINHUB] Load lỗi " .. tostring(name) .. ": " .. tostring(res))
+        return nil
+    end
+    return res
+end
 
-local AttackNear = loadstring(game:HttpGet(BASE_URL .. "attack.txt"))()
-local Teleport   = loadstring(game:HttpGet(BASE_URL .. "teleport.txt"))()
-local AutoFarm   = loadstring(game:HttpGet(BASE_URL .. "autofam.txt"))()
-local GomMob     = loadstring(game:HttpGet(BASE_URL .. "gomp.txt"))()
-local AutoChest  = loadstring(game:HttpGet(BASE_URL .. "chest.txt"))()
-local AutoStats  = loadstring(game:HttpGet(BASE_URL .. "stats.txt"))()
+local NovaUI     = safeLoad("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua", "NovaUI")
+local AttackNear = safeLoad(BASE_URL .. "attack.txt", "attack.txt")
+local Teleport   = safeLoad(BASE_URL .. "teleport.txt", "teleport.txt")
+local AutoFarm   = safeLoad(BASE_URL .. "autofam.txt", "autofam.txt")
+local GomMob     = safeLoad(BASE_URL .. "gomp.txt", "gomp.txt")
+local AutoChest  = safeLoad(BASE_URL .. "chest.txt", "chest.txt")
+local AutoStats  = safeLoad(BASE_URL .. "stats.txt", "stats.txt")
+
+if not NovaUI then
+    warn("[MAINHUB] Không load được NovaUI -> dừng.")
+    return
+end
 
 local Win = NovaUI.CreateWindow({
     Title = "MAINHUB",
@@ -33,92 +48,83 @@ local Win = NovaUI.CreateWindow({
 -- TAB 1: CÀI ĐẶT (Attack)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
-
 SettingTab:AddSection("Đánh Xa")
 
-SettingTab:AddToggle({
-    Name = "Auto Đánh Xa",
-    Description = "Đánh mọi quái trong tầm",
-    Default = false,
-    Callback = function(state)
-        if state then
-            local cfg = AttackNear.GetConfig()
-            AttackNear.Start({ Radius = cfg.Radius, Interval = cfg.Interval })
-            Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
-        else
-            AttackNear.Stop()
-            Win:Notify("Attack", "Đã tắt Auto Đánh Xa", 2)
-        end
-    end,
-})
-
-SettingTab:AddSlider({
-    Name = "Bán Kính Đánh",
-    Min = 20,
-    Max = 200,
-    Default = 80,
-    Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
-})
-
-SettingTab:AddSlider({
-    Name = "Tốc Độ Đánh (x0.01s)",
-    Min = 4,
-    Max = 100,
-    Default = 8,
-    Callback = function(v) AttackNear.SetConfig({ Interval = v / 100 }) end,
-})
+if AttackNear then
+    SettingTab:AddToggle({
+        Name = "Auto Đánh Xa",
+        Description = "Đánh mọi quái trong tầm",
+        Default = false,
+        Callback = function(state)
+            if state then
+                local cfg = AttackNear.GetConfig()
+                AttackNear.Start({ Radius = cfg.Radius, Interval = cfg.Interval })
+                Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
+            else
+                AttackNear.Stop()
+                Win:Notify("Attack", "Đã tắt Auto Đánh Xa", 2)
+            end
+        end,
+    })
+    SettingTab:AddSlider({
+        Name = "Bán Kính Đánh",
+        Min = 20, Max = 200, Default = 80,
+        Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
+    })
+    SettingTab:AddSlider({
+        Name = "Tốc Độ Đánh (x0.01s)",
+        Min = 4, Max = 100, Default = 8,
+        Callback = function(v) AttackNear.SetConfig({ Interval = v / 100 }) end,
+    })
+else
+    SettingTab:AddLabel("Lỗi load attack.txt")
+end
 
 ------------------------------------------------------------
 -- TAB 2: AUTO FARM
 ------------------------------------------------------------
 local FarmTab = Win:AddTab("Auto Farm")
-
 FarmTab:AddSection("Cày Cấp")
 
-FarmTab:AddToggle({
-    Name = "Auto Farm Level",
-    Description = "Tự nhận quest, bay tới quái, hoàn thành & nhận tiếp",
-    Default = false,
-    Callback = function(state)
-        if state then
-            AutoFarm.Start({
-                AttackNear = AttackNear,
-                ShowDebug = false,
-                FlySpeed = 130,
-                HoverHeight = 12,
-                AttackRadius = 35,
-            })
-            Win:Notify("Auto Farm", "Đã bật Auto Farm Level", 2)
-        else
-            AutoFarm.Stop()
-            Win:Notify("Auto Farm", "Đã tắt Auto Farm Level", 2)
-        end
-    end,
-})
-
-FarmTab:AddSlider({
-    Name = "Tốc Độ Bay",
-    Min = 50,
-    Max = 250,
-    Default = 130,
-    Callback = function(v) AutoFarm.SetConfig({ FlySpeed = v }) end,
-})
-
-FarmTab:AddSlider({
-    Name = "Độ Cao Lơ Lửng",
-    Min = 5,
-    Max = 30,
-    Default = 12,
-    Callback = function(v) AutoFarm.SetConfig({ HoverHeight = v }) end,
-})
-
-FarmTab:AddSlider({
-    Name = "Tầm Đánh Khi Farm",
-    Min = 20,
-    Max = 100,
-    Default = 35,
-    Callback = function(v) AutoFarm.SetConfig({ AttackRadius = v }) end,
-})
+if AutoFarm then
+    FarmTab:AddToggle({
+        Name = "Auto Farm Level",
+        Description = "Tự nhận quest, bay tới quái, hoàn thành & nhận tiếp",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoFarm.Start({
+                    AttackNear = AttackNear,
+                    ShowDebug = false,
+                    FlySpeed = 130,
+                    HoverHeight = 12,
+                    AttackRadius = 35,
+                })
+                Win:Notify("Auto Farm", "Đã bật Auto Farm Level", 2)
+            else
+                AutoFarm.Stop()
+                Win:Notify("Auto Farm", "Đã tắt Auto Farm Level", 2)
+            end
+        end,
+    })
+    FarmTab:AddSlider({
+        Name = "Tốc Độ Bay",
+        Min = 50, Max = 250, Default = 130,
+        Callback = function(v) AutoFarm.SetConfig({ FlySpeed = v }) end,
+    })
+    FarmTab:AddSlider({
+        Name = "Độ Cao Lơ Lửng",
+        Min = 5, Max = 30, Default = 12,
+        Callback = function(v) AutoFarm.SetConfig({ HoverHeight = v }) end,
+    })
+    FarmTab:AddSlider({
+        Name = "Tầm Đánh Khi Farm",
+        Min = 20, Max = 100, Default = 35,
+        Callback = function(v) AutoFarm.SetConfig({ AttackRadius = v }) end,
+    })
+else
+    FarmTab:AddLabel("Lỗi load autofam.txt")
+end
 
 ------------------------------------------------------------
 -- TAB 3: TIỆN ÍCH (Gom quái, Chest, Stats)
@@ -126,273 +132,278 @@ FarmTab:AddSlider({
 local UtilityTab = Win:AddTab("Tiện Ích")
 
 UtilityTab:AddSection("Gom Quái")
-UtilityTab:AddToggle({
-    Name = "Gom Quái",
-    Description = "Kéo quái đúng tên quest lại 1 chỗ",
-    Default = false,
-    Callback = function(state)
-        if state then
-            GomMob.Start({ UseQuestName = true, Range = 250, GatherRadius = 3, Interval = 0.2 })
-            Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
-        else
-            GomMob.Stop()
-            Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
-        end
-    end,
-})
-
-UtilityTab:AddSection("Nhặt Rương")
-UtilityTab:AddToggle({
-    Name = "Rương Auto",
-    Description = "Bay tới mở toàn bộ rương gần nhất",
-    Default = false,
-    Callback = function(state)
-        if state then
-            AutoChest.Start({ FlySpeed = 140, Range = 3000 })
-            Win:Notify("Auto Chest", "Đã bật Auto Chest", 2)
-        else
-            AutoChest.Stop()
-            Win:Notify("Auto Chest", "Đã tắt Auto Chest", 2)
-        end
-    end,
-})
-
-UtilityTab:AddSlider({
-    Name = "Tốc Độ Bay Rương",
-    Min = 80, Max = 250, Default = 140,
-    Callback = function(v) AutoChest.SetConfig({ FlySpeed = v }) end,
-})
-
-------------------------------------------------------------
--- MỤC AUTO STATS (ĐẦY ĐỦ: CHỌN LOẠI + SỐ ĐIỂM + NÚT AUTO)
-------------------------------------------------------------
-UtilityTab:AddSection("Auto Cộng Chỉ Số (Stats)")
-
-local statTypes = {"Melee", "Defense", "Sword", "Gun", "Blox Fruit"}
-local currentStat = "Melee"
-local pointAmount = 1
-
-local statLbl = UtilityTab:AddLabel({
-    Text = "Chỉ số đang chọn: Melee | Điểm cộng: 1",
-    Color = Color3.fromRGB(120, 255, 150),
-})
-
-local function updateStatLabel()
-    statLbl:SetText(string.format("Chỉ số: %s | Điểm/lần: %d", currentStat, pointAmount), Color3.fromRGB(120, 255, 150))
-end
-
--- Chọn loại chỉ số
-for _, statName in ipairs(statTypes) do
-    UtilityTab:AddButton({
-        Name = "Chọn " .. statName,
-        Description = "Đặt chỉ số nhận điểm: " .. statName,
-        Callback = function()
-            currentStat = statName
-            AutoStats.SetConfig({ StatType = statName })
-            updateStatLabel()
-            Win:Notify("Stats", "Đã chọn: " .. statName, 2)
+if GomMob then
+    UtilityTab:AddToggle({
+        Name = "Gom Quái",
+        Description = "Kéo quái đúng tên quest lại 1 chỗ",
+        Default = false,
+        Callback = function(state)
+            if state then
+                GomMob.Start({ UseQuestName = true, Range = 250, GatherRadius = 3, Interval = 0.2 })
+                Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
+            else
+                GomMob.Stop()
+                Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
+            end
         end,
     })
+else
+    UtilityTab:AddLabel("Lỗi load gomp.txt")
 end
 
--- Chọn số điểm muốn cộng mỗi lần bấm
-UtilityTab:AddSlider({
-    Name = "Số Điểm Cộng Mỗi Lần",
-    Min = 1,
-    Max = 100,
-    Default = 1,
-    Callback = function(v)
-        pointAmount = v
-        AutoStats.SetConfig({ BatchAmount = v })
-        updateStatLabel()
-    end,
-})
+UtilityTab:AddSection("Nhặt Rương")
+if AutoChest then
+    UtilityTab:AddToggle({
+        Name = "Rương Auto",
+        Description = "Bay tới mở toàn bộ rương gần nhất",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoChest.Start({ FlySpeed = 140, Range = 3000 })
+                Win:Notify("Auto Chest", "Đã bật Auto Chest", 2)
+            else
+                AutoChest.Stop()
+                Win:Notify("Auto Chest", "Đã tắt Auto Chest", 2)
+            end
+        end,
+    })
+    UtilityTab:AddSlider({
+        Name = "Tốc Độ Bay Rương",
+        Min = 80, Max = 250, Default = 140,
+        Callback = function(v) AutoChest.SetConfig({ FlySpeed = v }) end,
+    })
+else
+    UtilityTab:AddLabel("Lỗi load chest.txt")
+end
 
--- Nút bấm cộng ngay số điểm đã chọn (1 lần)
-UtilityTab:AddButton({
-    Name = "Cộng Ngay Số Điểm Đã Chọn",
-    Description = "Cộng ngay số điểm trên vào chỉ số đang chọn",
-    Callback = function()
-        local ok = AutoStats.AllocateOnce(currentStat, pointAmount)
-        Win:Notify("Stats", ok and ("Đã cộng " .. pointAmount .. " điểm vào " .. currentStat) or "Lỗi cộng điểm", 2)
-    end,
-})
+UtilityTab:AddSection("Auto Cộng Chỉ Số (Stats)")
 
--- Nút Auto Stats: tự cộng hết / cộng liên tục
-UtilityTab:AddToggle({
-    Name = "Auto Stats (Cộng Hết)",
-    Description = "Tự động cộng toàn bộ điểm hiện có vào chỉ số đã chọn",
-    Default = false,
-    Callback = function(state)
-        if state then
-            AutoStats.Start({ Mode = "All", StatType = currentStat })
-            Win:Notify("Auto Stats", "Đã bật cộng hết điểm vào " .. currentStat, 2)
-        else
-            AutoStats.Stop()
-            Win:Notify("Auto Stats", "Đã tắt Auto Stats", 2)
-        end
-    end,
-})
+if AutoStats then
+    local statTypes = {"Melee", "Defense", "Sword", "Gun", "Blox Fruit"}
+    local currentStat = "Melee"
+    local pointAmount = 1
 
-UtilityTab:AddToggle({
-    Name = "Auto Stats (Liên Tục)",
-    Description = "Tự động cộng khi vừa lên cấp có điểm mới",
-    Default = false,
-    Callback = function(state)
-        if state then
-            AutoStats.Start({ Mode = "Continuous", StatType = currentStat })
-            Win:Notify("Auto Stats", "Đã bật cộng liên tục", 2)
-        else
-            AutoStats.Stop()
-            Win:Notify("Auto Stats", "Đã tắt", 2)
-        end
-    end,
-})
+    local statLbl = UtilityTab:AddLabel({
+        Text = "Chỉ số: Melee | Điểm/lần: 1",
+        Color = Color3.fromRGB(120, 255, 150),
+    })
 
-UtilityTab:AddSlider({
-    Name = "Tốc Độ Cộng (x0.01s)",
-    Min = 10, Max = 100, Default = 25,
-    Callback = function(v) AutoStats.SetConfig({ Delay = v / 100 }) end,
-})
+    local function updateStatLabel()
+        statLbl:SetText(string.format("Chỉ số: %s | Điểm/lần: %d", currentStat, pointAmount), Color3.fromRGB(120, 255, 150))
+    end
+
+    for _, statName in ipairs(statTypes) do
+        UtilityTab:AddButton({
+            Name = "Chọn " .. statName,
+            Description = "Đặt chỉ số nhận điểm: " .. statName,
+            Callback = function()
+                currentStat = statName
+                AutoStats.SetConfig({ StatType = statName })
+                updateStatLabel()
+                Win:Notify("Stats", "Đã chọn: " .. statName, 2)
+            end,
+        })
+    end
+
+    UtilityTab:AddSlider({
+        Name = "Số Điểm Cộng Mỗi Lần",
+        Min = 1, Max = 100, Default = 1,
+        Callback = function(v)
+            pointAmount = v
+            AutoStats.SetConfig({ BatchAmount = v })
+            updateStatLabel()
+        end,
+    })
+
+    UtilityTab:AddButton({
+        Name = "Cộng Ngay Số Điểm Đã Chọn",
+        Description = "Cộng ngay số điểm trên vào chỉ số đang chọn",
+        Callback = function()
+            local ok = AutoStats.AllocateOnce(currentStat, pointAmount)
+            Win:Notify("Stats", ok and ("Đã cộng " .. pointAmount .. " điểm vào " .. currentStat) or "Lỗi cộng", 2)
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Auto Stats (Cộng Hết)",
+        Description = "Tự động cộng toàn bộ điểm hiện có vào chỉ số đã chọn",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoStats.Start({ Mode = "All", StatType = currentStat })
+                Win:Notify("Auto Stats", "Đã bật cộng hết điểm vào " .. currentStat, 2)
+            else
+                AutoStats.Stop()
+                Win:Notify("Auto Stats", "Đã tắt Auto Stats", 2)
+            end
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Auto Stats (Liên Tục)",
+        Description = "Tự động cộng khi vừa lên cấp có điểm mới",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoStats.Start({ Mode = "Continuous", StatType = currentStat })
+                Win:Notify("Auto Stats", "Đã bật cộng liên tục", 2)
+            else
+                AutoStats.Stop()
+                Win:Notify("Auto Stats", "Đã tắt", 2)
+            end
+        end,
+    })
+
+    UtilityTab:AddSlider({
+        Name = "Tốc Độ Cộng (x0.01s)",
+        Min = 10, Max = 100, Default = 25,
+        Callback = function(v) AutoStats.SetConfig({ Delay = v / 100 }) end,
+    })
+else
+    UtilityTab:AddLabel("Lỗi load stats.txt")
+end
 
 ------------------------------------------------------------
--- TAB 4: DỊCH CHUYỂN (GỌN LẠI: 1 NÚT CHỌN + 1 TOGGLE BAY)
+-- TAB 4: DỊCH CHUYỂN
 ------------------------------------------------------------
 local TeleTab = Win:AddTab("Dịch Chuyển")
-
 local selectedIsland = nil
+local selectedLabel = nil
 
--- Tạo bảng chọn đảo ẩn (gọn, chỉ hiện khi bấm nút)
-local pickerGui = Instance.new("ScreenGui")
-pickerGui.Name = "MAINHUB_IslandPicker"
-pickerGui.ResetOnSpawn = false
-pickerGui.IgnoreGuiInset = true
-pickerGui.DisplayOrder = 999
-pickerGui.Enabled = false
-pickerGui.Parent = PG
+if Teleport then
+    -- Bảng chọn đảo ẩn
+    local pickerGui = Instance.new("ScreenGui")
+    pickerGui.Name = "MAINHUB_IslandPicker"
+    pickerGui.ResetOnSpawn = false
+    pickerGui.IgnoreGuiInset = true
+    pickerGui.DisplayOrder = 999
+    pickerGui.Enabled = false
+    pickerGui.Parent = PG
 
-local pickerFrame = Instance.new("Frame")
-pickerFrame.Size = UDim2.new(0, 360, 0, 420)
-pickerFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
-pickerFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
-pickerFrame.BorderSizePixel = 0
-pickerFrame.Active = true
-pickerFrame.Draggable = true
-pickerFrame.Parent = pickerGui
-local pfc = Instance.new("UICorner"); pfc.CornerRadius = UDim.new(0, 12); pfc.Parent = pickerFrame
-local pfs = Instance.new("UIStroke"); pfs.Color = Color3.fromRGB(108, 99, 255); pfs.Thickness = 2; pfs.Parent = pickerFrame
+    local pickerFrame = Instance.new("Frame")
+    pickerFrame.Size = UDim2.new(0, 360, 0, 420)
+    pickerFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
+    pickerFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+    pickerFrame.BorderSizePixel = 0
+    pickerFrame.Active = true
+    pickerFrame.Draggable = true
+    pickerFrame.Parent = pickerGui
+    local pfc = Instance.new("UICorner"); pfc.CornerRadius = UDim.new(0, 12); pfc.Parent = pickerFrame
+    local pfs = Instance.new("UIStroke"); pfs.Color = Color3.fromRGB(108, 99, 255); pfs.Thickness = 2; pfs.Parent = pickerFrame
 
-local pickerTitle = Instance.new("TextLabel")
-pickerTitle.Size = UDim2.new(1, -50, 0, 40)
-pickerTitle.Position = UDim2.new(0, 12, 0, 0)
-pickerTitle.BackgroundTransparency = 1
-pickerTitle.Text = "CHỌN ĐẢO SEA 1"
-pickerTitle.TextColor3 = Color3.fromRGB(240, 242, 248)
-pickerTitle.TextScaled = true
-pickerTitle.Font = Enum.Font.GothamBlack
-pickerTitle.TextXAlignment = Enum.TextXAlignment.Left
-pickerTitle.Parent = pickerFrame
+    local pickerTitle = Instance.new("TextLabel")
+    pickerTitle.Size = UDim2.new(1, -50, 0, 40)
+    pickerTitle.Position = UDim2.new(0, 12, 0, 0)
+    pickerTitle.BackgroundTransparency = 1
+    pickerTitle.Text = "CHỌN ĐẢO SEA 1"
+    pickerTitle.TextColor3 = Color3.fromRGB(240, 242, 248)
+    pickerTitle.TextScaled = true
+    pickerTitle.Font = Enum.Font.GothamBlack
+    pickerTitle.TextXAlignment = Enum.TextXAlignment.Left
+    pickerTitle.Parent = pickerFrame
 
-local pickerClose = Instance.new("TextButton")
-pickerClose.Size = UDim2.new(0, 30, 0, 30)
-pickerClose.Position = UDim2.new(1, -38, 0, 5)
-pickerClose.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
-pickerClose.BorderSizePixel = 0
-pickerClose.Text = "✕"
-pickerClose.TextColor3 = Color3.new(1, 1, 1)
-pickerClose.TextScaled = true
-pickerClose.Font = Enum.Font.GothamBold
-pickerClose.Parent = pickerFrame
-local pcc = Instance.new("UICorner"); pcc.CornerRadius = UDim.new(0, 8); pcc.Parent = pickerClose
-pickerClose.MouseButton1Click:Connect(function() pickerGui.Enabled = false end)
+    local pickerClose = Instance.new("TextButton")
+    pickerClose.Size = UDim2.new(0, 30, 0, 30)
+    pickerClose.Position = UDim2.new(1, -38, 0, 5)
+    pickerClose.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+    pickerClose.BorderSizePixel = 0
+    pickerClose.Text = "✕"
+    pickerClose.TextColor3 = Color3.new(1, 1, 1)
+    pickerClose.TextScaled = true
+    pickerClose.Font = Enum.Font.GothamBold
+    pickerClose.Parent = pickerFrame
+    local pcc = Instance.new("UICorner"); pcc.CornerRadius = UDim.new(0, 8); pcc.Parent = pickerClose
+    pickerClose.MouseButton1Click:Connect(function() pickerGui.Enabled = false end)
 
-local pickerScroll = Instance.new("ScrollingFrame")
-pickerScroll.Size = UDim2.new(1, -20, 1, -50)
-pickerScroll.Position = UDim2.new(0, 10, 0, 44)
-pickerScroll.BackgroundTransparency = 1
-pickerScroll.BorderSizePixel = 0
-pickerScroll.ScrollBarThickness = 3
-pickerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-pickerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-pickerScroll.Parent = pickerFrame
+    local pickerScroll = Instance.new("ScrollingFrame")
+    pickerScroll.Size = UDim2.new(1, -20, 1, -50)
+    pickerScroll.Position = UDim2.new(0, 10, 0, 44)
+    pickerScroll.BackgroundTransparency = 1
+    pickerScroll.BorderSizePixel = 0
+    pickerScroll.ScrollBarThickness = 3
+    pickerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    pickerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    pickerScroll.Parent = pickerFrame
 
-local pickerLayout = Instance.new("UIListLayout")
-pickerLayout.Padding = UDim.new(0, 5)
-pickerLayout.SortOrder = Enum.SortOrder.LayoutOrder
-pickerLayout.Parent = pickerScroll
+    local pickerLayout = Instance.new("UIListLayout")
+    pickerLayout.Padding = UDim.new(0, 5)
+    pickerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    pickerLayout.Parent = pickerScroll
 
-local islandList = {}
-for name in pairs(Teleport.GetList()) do table.insert(islandList, name) end
-table.sort(islandList)
+    local islandList = {}
+    for name in pairs(Teleport.GetList()) do table.insert(islandList, name) end
+    table.sort(islandList)
 
-for i, name in ipairs(islandList) do
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -6, 0, 36)
-    btn.BackgroundColor3 = Color3.fromRGB(27, 30, 40)
-    btn.BorderSizePixel = 0
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(240, 242, 248)
-    btn.TextScaled = true
-    btn.Font = Enum.Font.GothamBold
-    btn.LayoutOrder = i
-    btn.Parent = pickerScroll
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
+    for i, name in ipairs(islandList) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 36)
+        btn.BackgroundColor3 = Color3.fromRGB(27, 30, 40)
+        btn.BorderSizePixel = 0
+        btn.Text = name
+        btn.TextColor3 = Color3.fromRGB(240, 242, 248)
+        btn.TextScaled = true
+        btn.Font = Enum.Font.GothamBold
+        btn.LayoutOrder = i
+        btn.Parent = pickerScroll
+        local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
 
-    btn.MouseButton1Click:Connect(function()
-        selectedIsland = name
-        Teleport.SetIsland(name)
-        pickerGui.Enabled = false
-        if selectedLabel then
-            selectedLabel:SetText("Đã chọn: " .. name, Color3.fromRGB(120, 255, 150))
-        end
-        Win:Notify("Dịch Chuyển", "Đã chọn: " .. name, 2)
-    end)
-end
-
-TeleTab:AddSection("Chọn Đảo & Bay Tới")
-
-selectedLabel = TeleTab:AddLabel({
-    Text = "Chưa chọn đảo nào",
-    Color = Color3.fromRGB(150, 155, 175),
-})
-
-TeleTab:AddButton({
-    Name = "🗺️ Chọn Đảo",
-    Description = "Bấm để chọn 1 trong 16 đảo Sea 1",
-    Callback = function() pickerGui.Enabled = true end,
-})
-
-TeleTab:AddToggle({
-    Name = "Bay Tới Đảo Đã Chọn",
-    Description = "Bật = bay chậm tới đảo | Tắt = dừng ngay",
-    Default = false,
-    Callback = function(state)
-        if state then
-            if not selectedIsland then
-                Win:Notify("Dịch Chuyển", "Chưa chọn đảo!", 2)
-                return
+        btn.MouseButton1Click:Connect(function()
+            selectedIsland = name
+            if Teleport.SetIsland then Teleport.SetIsland(name) end
+            pickerGui.Enabled = false
+            if selectedLabel then
+                selectedLabel:SetText("Đã chọn: " .. name, Color3.fromRGB(120, 255, 150))
             end
-            Teleport.SetIsland(selectedIsland)
-            local ok, msg = Teleport.Start()
-            Win:Notify("Dịch Chuyển", msg or ("Đang bay tới " .. selectedIsland), 2)
-        else
-            Teleport.Stop()
-            Win:Notify("Dịch Chuyển", "Đã dừng bay", 2)
-        end
-    end,
-})
+            Win:Notify("Dịch Chuyển", "Đã chọn: " .. name, 2)
+        end)
+    end
 
-TeleTab:AddSlider({
-    Name = "Tốc Độ Bay",
-    Min = 60, Max = 250, Default = 120,
-    Callback = function(v) Teleport.SetConfig({ FlySpeed = v }) end,
-})
+    TeleTab:AddSection("Chọn Đảo & Bay Tới")
+
+    selectedLabel = TeleTab:AddLabel({
+        Text = "Chưa chọn đảo nào",
+        Color = Color3.fromRGB(150, 155, 175),
+    })
+
+    TeleTab:AddButton({
+        Name = "🗺️ Chọn Đảo",
+        Description = "Bấm để chọn 1 trong 16 đảo Sea 1",
+        Callback = function() pickerGui.Enabled = true end,
+    })
+
+    TeleTab:AddToggle({
+        Name = "Bay Tới Đảo Đã Chọn",
+        Description = "Bật = bay chậm tới đảo | Tắt = dừng ngay",
+        Default = false,
+        Callback = function(state)
+            if state then
+                if not selectedIsland then
+                    Win:Notify("Dịch Chuyển", "Chưa chọn đảo!", 2)
+                    return
+                end
+                Teleport.SetIsland(selectedIsland)
+                local ok, msg = Teleport.Start()
+                Win:Notify("Dịch Chuyển", msg or ("Đang bay tới " .. selectedIsland), 2)
+            else
+                Teleport.Stop()
+                Win:Notify("Dịch Chuyển", "Đã dừng bay", 2)
+            end
+        end,
+    })
+
+    TeleTab:AddSlider({
+        Name = "Tốc Độ Bay",
+        Min = 60, Max = 250, Default = 120,
+        Callback = function(v) Teleport.SetConfig({ FlySpeed = v }) end,
+    })
+else
+    TeleTab:AddLabel("Lỗi load teleport.txt")
+end
 
 ------------------------------------------------------------
 -- TAB 5: THÔNG TIN
 ------------------------------------------------------------
 local InfoTab = Win:AddTab("Thông Tin")
-
 InfoTab:AddLabel("MAINHUB - Blox Fruit")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
 InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
@@ -408,13 +419,12 @@ InfoTab:AddButton({
 -- CLEANUP
 ------------------------------------------------------------
 _G.MAINHUB_STOP = function()
-    pcall(function() AttackNear.Stop() end)
-    pcall(function() Teleport.Stop() end)
-    pcall(function() AutoFarm.Stop() end)
-    pcall(function() GomMob.Stop() end)
-    pcall(function() AutoChest.Stop() end)
-    pcall(function() AutoStats.Stop() end)
-    pcall(function() pickerGui:Destroy() end)
+    pcall(function() if AttackNear then AttackNear.Stop() end end)
+    pcall(function() if Teleport then Teleport.Stop() end end)
+    pcall(function() if AutoFarm then AutoFarm.Stop() end end)
+    pcall(function() if GomMob then GomMob.Stop() end end)
+    pcall(function() if AutoChest then AutoChest.Stop() end end)
+    pcall(function() if AutoStats then AutoStats.Stop() end end)
     pcall(function() Win:Destroy() end)
 end
 
