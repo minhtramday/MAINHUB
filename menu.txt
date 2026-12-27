@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.9.0 (Full: ESP fixed, Weapon picker, 4 attack speeds, Fix Lag)
+-- Version: 3.0.0 (ESP fixed, Weapon picker, 4 speeds, Fix Lag)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -129,7 +129,7 @@ local function restoreFixLag()
 end
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Attack + Vũ Khí + Tốc Độ + Fix Lag)
+-- TAB 1: CÀI ĐẶT (Attack, Speed, Weapon, Fix Lag)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
 
@@ -157,7 +157,6 @@ if AttackNear then
         Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
     })
 
-    -- 4 mức tốc độ đánh
     SettingTab:AddSection("Tốc Độ Đánh")
     local attackSpeedPresets = {
         { name = "Chậm (0.25s)", interval = 0.25 },
@@ -179,7 +178,6 @@ if AttackNear then
         })
     end
 
-    -- 4 nút chọn vũ khí
     SettingTab:AddSection("Vũ Khí Đánh")
     local weaponTypes = {"Melee", "Sword", "Gun", "Blox Fruit"}
     for _, wtype in ipairs(weaponTypes) do
@@ -380,21 +378,23 @@ if AutoESP then
     }
 
     local function applyEsp()
-        AutoESP.SetConfig({
-            ShowEnemies = espFlags.Enemies,
-            ShowChests  = espFlags.Chests,
-            ShowFruits  = espFlags.Fruits,
-            ShowPlayers = espFlags.Players,
-            ShowIslands = espFlags.Islands,
-            ShowBerries = espFlags.Berries,
-        })
         local anyOn = espFlags.Enemies or espFlags.Chests or espFlags.Fruits
             or espFlags.Players or espFlags.Islands or espFlags.Berries
+
         if anyOn then
-            if not AutoESP.IsRunning() then
-                AutoESP.Start({ Active = true })
+            local cfg = {
+                Active = true,
+                ShowEnemies = espFlags.Enemies,
+                ShowChests  = espFlags.Chests,
+                ShowFruits  = espFlags.Fruits,
+                ShowPlayers = espFlags.Players,
+                ShowIslands = espFlags.Islands,
+                ShowBerries = espFlags.Berries,
+            }
+            if AutoESP.IsRunning() then
+                AutoESP.SetConfig(cfg)
             else
-                AutoESP.SetConfig({ Active = true })
+                AutoESP.Start(cfg)
             end
         else
             AutoESP.Stop()
