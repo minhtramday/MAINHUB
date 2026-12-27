@@ -1,8 +1,7 @@
 -- ============================================================
--- MAINHUB - AUTO FARM LEVEL (BOTH LANGUAGES)
+-- MAINHUB - AUTO FARM LEVEL
 -- File: autofam.txt
--- Version: 3.1.0
--- Supports: English (Defeat X) + Vietnamese (Đánh bại X)
+-- Version: 4.1.0 (không tích hợp attack.txt — chỉ bay + quest + attack riêng)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -20,8 +19,8 @@ local RE_Hit = Net:WaitForChild("RE/RegisterHit")
 local Config = {
     Radius = 80,
     Interval = 0.08,
-    TPThreshold = 50,
-    TPTimeout = 0.5,
+    FlySpeed = 250,
+    ArriveThreshold = 15,
     MaxFails = 15,
     ShowDebug = false,
 }
@@ -140,12 +139,9 @@ local _running = false
 local _thread = nil
 local _lastAttack = 0
 local _lastHaki = 0
-local _lastTp = 0
 local _lastQuestTry = 0
 local _lastLevel = 0
 local _fails = 0
-local _stuck = 0
-local _lastPos = nil
 local _lastDbg = 0
 local _lastProgCheck = 0
 local _lastProg = nil
@@ -179,7 +175,6 @@ local function getQuestForLevel(lv)
     return nil
 end
 
--- Quest name từ Data.Quest — CẢ 2 NGÔN NGỮ
 local function getCurrentQuest()
     local ok, r = pcall(function()
         local d = LP:FindFirstChild("Data")
@@ -204,7 +199,6 @@ local function getCurrentQuest()
     return nil
 end
 
--- Tiến độ quest từ UI — CẢ 2 NGÔN NGỮ
 local QUEST_KEYWORDS = {
     "Đánh bại", "Defeat", "Hunt", "Kill", "Tiêu diệt", "Hạ gục",
 }
@@ -233,20 +227,73 @@ local function getQuestProgress()
     return nil
 end
 
-local function tpTo(pos, entrance)
+-- ============================================================
+-- FLY (BodyVelocity + Noclip tạm)
+-- ============================================================
+local function flyTo(targetPos, entrance)
     local c, h, r = getChar()
     if not c or not r then return false end
+
     if entrance then
-        local d = (r.Position - pos).Magnitude
-        if d > 3000 then
+        local distCheck = (r.Position - targetPos).Magnitude
+        if distCheck > 3000 then
             pcall(function() CommF:InvokeServer("requestEntrance", entrance) end)
-            task.wait(1)
+            task.wait(1.5)
             return true
         end
     end
-    return pcall(function() c:PivotTo(CFrame.new(pos)) end)
+
+    local startDist = (r.Position - targetPos).Magnitude
+    if startDist < Config.ArriveThreshold then
+        return true
+    end
+
+    local bv = Instance.new("BodyVelocity")
+    bv.Name = "MAINHUB_FlyBV"
+    bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    bv.Velocity = Vector3.zero
+    bv.Parent = r
+
+    local savedCollide = {}
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") then
+            savedCollide[p] = p.CanCollide
+            p.CanCollide = false
+        end
+    end
+
+    local start = os.clock()
+    local timeout = 30
+    local speed = Config.FlySpeed
+    local reached = false
+
+    while _running and os.clock() - start < timeout do
+        local c2, h2, r2 = getChar()
+        if not c2 or not r2 then break end
+
+        local dir = targetPos - r2.Position
+        local dist = dir.Magnitude
+
+        if dist < Config.ArriveThreshold then
+            reached = true
+            break
+        end
+
+        bv.Velocity = dir.Unit * speed
+        task.wait(0.05)
+    end
+
+    bv:Destroy()
+    for p, orig in pairs(savedCollide) do
+        if p.Parent then p.CanCollide = orig end
+    end
+
+    return reached
 end
 
+-- ============================================================
+-- COMBAT (attack riêng cho mob quest)
+-- ============================================================
 local function equipWeapon(char, hum)
     local eq = char:FindFirstChildOfClass("Tool")
     if eq then return eq end
@@ -269,8 +316,7 @@ local function doHaki(char)
     end
 end
 
--- Match mob bằng contains (không cần exact)
-local function attackMob(targetName, originPos)
+local function attackMobFilter(targetName, originPos)
     local targets = {}
     local anchor = nil
     local enemies = WS:FindFirstChild("Enemies")
@@ -305,7 +351,6 @@ local function attackMob(targetName, originPos)
     return #targets
 end
 
--- Debug: dump tên mob nếu không tìm được
 local function dumpMobNames()
     if _mobDumpDone then return end
     _mobDumpDone = true
@@ -345,25 +390,21 @@ local function mainLoop()
                 if q then
                     local now = os.clock()
 
-                    -- Refresh progress mỗi 1s
                     if now - _lastProgCheck > 1 then
                         _lastProgCheck = now
                         _lastProg = getQuestProgress()
                     end
                     local prog = _lastProg
-
                     if prog then _sawProg = true end
 
-                    -- Debug mỗi 3s
                     if now - _lastDbg > 3 then
                         _lastDbg = now
-                        local curName = getCurrentQuest()
-                        dlog(string.format("lv=%d | state=%s | cur=%s | prog=%s",
-                            lv, _state, curName or "nil",
-                            prog and (prog.cur .. "/" .. prog.max) or "nil"))
+                        dlog(string.format("lv=%d | st=%s | prog=%s | dist=%d",
+                            lv, _state,
+                            prog and (prog.cur .. "/" .. prog.max) or "nil",
+                            math.floor((r.Position - q.mobPos).Magnitude)))
                     end
 
-                    -- STATE MACHINE
                     if _state == "IDLE" then
                         if prog then
                             _state = "ACTIVE"
@@ -371,9 +412,10 @@ local function mainLoop()
                             dlog("✓ Phát hiện quest có sẵn", true)
                         elseif now - _lastQuestTry > 3 then
                             _lastQuestTry = now
-                            dlog("→ Nhận quest: " .. q.name .. " L" .. q.lv, true)
-                            tpTo(q.npc, q.entrance)
-                            task.wait(0.5)
+                            dlog("→ Bay tới NPC: " .. q.name, true)
+                            flyTo(q.npc, q.entrance)
+                            if not _running then break end
+                            task.wait(0.3)
                             local ok, err = pcall(function()
                                 CommF:InvokeServer("StartQuest", q.name, q.lv)
                             end)
@@ -383,7 +425,6 @@ local function mainLoop()
                                 _state = "ACTIVE"
                                 _stateTime = os.clock()
                                 _sawProg = false
-                                task.wait(0.4)
                             else
                                 _fails = _fails + 1
                                 dlog("❌ StartQuest lỗi: " .. tostring(err))
@@ -394,31 +435,31 @@ local function mainLoop()
                         local questDone = false
                         if prog and prog.cur >= prog.max then
                             questDone = true
-                            dlog("✓ Quest xong (cur>=max)", true)
+                            dlog("✓ Quest xong", true)
                         elseif not prog and _sawProg and (now - _stateTime > 3) then
                             questDone = true
-                            dlog("✓ Quest xong (progress biến mất)", true)
+                            dlog("✓ Quest xong (UI biến mất)", true)
                         end
 
                         if questDone then
                             _state = "DONE"
                             _stateTime = now
-                        elseif not _sawProg and (now - _stateTime > 12) then
-                            dlog("⚠ 12s không có quest → thử lại", true)
+                        elseif not _sawProg and (now - _stateTime > 15) then
+                            dlog("⚠ 15s không thấy quest → thử lại", true)
                             _state = "IDLE"
                         else
                             local distMob = (r.Position - q.mobPos).Magnitude
-                            if distMob > Config.TPThreshold then
-                                if now - _lastTp > Config.TPTimeout then
-                                    _lastTp = now
-                                    tpTo(q.mobPos, q.entrance)
-                                end
+                            if distMob > Config.ArriveThreshold then
+                                dlog("→ Bay tới mob: " .. q.mob, true)
+                                flyTo(q.mobPos, q.entrance)
+                                if not _running then break end
                             else
                                 if now - _lastAttack >= Config.Interval then
                                     _lastAttack = now
                                     equipWeapon(c, h)
                                     doHaki(c)
-                                    local hits = attackMob(q.mob, r.Position)
+
+                                    local hits = attackMobFilter(q.mob, r.Position)
                                     if hits > 0 then
                                         _fails = 0
                                     else
@@ -427,28 +468,15 @@ local function mainLoop()
                                         end
                                     end
                                 end
-
-                                if _lastPos then
-                                    if (r.Position - _lastPos).Magnitude < 2 then
-                                        _stuck = _stuck + 1
-                                        if _stuck > 50 then
-                                            dlog("⚠ Stuck → TP lại")
-                                            tpTo(q.mobPos, q.entrance)
-                                            _stuck = 0
-                                        end
-                                    else
-                                        _stuck = 0
-                                    end
-                                end
-                                _lastPos = r.Position
                             end
                         end
 
                     elseif _state == "DONE" then
                         if now - _stateTime > 1 then
-                            dlog("→ CompleteQuest", true)
-                            tpTo(q.npc, q.entrance)
-                            task.wait(0.5)
+                            dlog("→ Về NPC CompleteQuest", true)
+                            flyTo(q.npc, q.entrance)
+                            if not _running then break end
+                            task.wait(0.3)
                             pcall(function()
                                 CommF:InvokeServer("CompleteQuest")
                             end)
@@ -486,22 +514,19 @@ function M.Start(cfg)
 
     _running = true
     _fails = 0
-    _stuck = 0
     _lastAttack = 0
-    _lastTp = 0
     _lastQuestTry = 0
     _lastLevel = 0
     _lastDbg = 0
     _lastProgCheck = 0
     _lastProg = nil
-    _lastPos = nil
     _state = "IDLE"
     _stateTime = 0
     _sawProg = false
     _mobDumpDone = false
     debugLines = {}
 
-    dlog("🚀 Bắt đầu AutoFarm", true)
+    dlog("🚀 Bắt đầu AutoFarm (bay " .. Config.FlySpeed .. " studs/s)", true)
     dlog("Level: " .. tostring(getLevel() or "?"))
     _thread = task.spawn(mainLoop)
     return M
@@ -512,6 +537,17 @@ function M.Stop()
     if _thread then
         pcall(task.cancel, _thread)
         _thread = nil
+    end
+    local c, h, r = getChar()
+    if r then
+        for _, child in ipairs(r:GetChildren()) do
+            if child.Name == "MAINHUB_FlyBV" then child:Destroy() end
+        end
+    end
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
     end
     dlog("🛑 Đã dừng", true)
 end
@@ -545,6 +581,16 @@ function M.Debug()
     print("State:", _state)
     print("Running:", _running)
 end
+
+LP.CharacterAdded:Connect(function()
+    _lastProg = nil
+    _lastProgCheck = 0
+    _fails = 0
+    _lastAttack = 0
+    if _running then
+        dlog("Hồi sinh — reset state")
+    end
+end)
 
 _G.AF = M
 return M
