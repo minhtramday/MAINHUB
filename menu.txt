@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.6.0 (Full: Attack, Farm, Gather, Chest, Stats, Tele, ESP)
+-- Version: 2.7.0 (Fix ESP toggle hoạt động ngay lập tức)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -130,7 +130,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats)
+-- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats, ESP)
 ------------------------------------------------------------
 local UtilityTab = Win:AddTab("Tiện Ích")
 
@@ -246,14 +246,28 @@ end
 UtilityTab:AddSection("ESP (Hiển Thị)")
 
 if AutoESP then
-    local function ensureEspRunning()
-        local cfg = AutoESP.GetConfig()
-        local anyOn = cfg.ShowEnemies or cfg.ShowChests or cfg.ShowFruits
-            or cfg.ShowPlayers or cfg.ShowIslands or cfg.ShowBerries
+    local espFlags = {
+        Enemies = false,
+        Chests  = false,
+        Fruits  = false,
+        Players = false,
+        Islands = false,
+        Berries = false,
+    }
+
+    local function applyEspState()
+        AutoESP.SetConfig({
+            ShowEnemies = espFlags.Enemies,
+            ShowChests  = espFlags.Chests,
+            ShowFruits  = espFlags.Fruits,
+            ShowPlayers = espFlags.Players,
+            ShowIslands = espFlags.Islands,
+            ShowBerries = espFlags.Berries,
+        })
+        local anyOn = espFlags.Enemies or espFlags.Chests or espFlags.Fruits
+            or espFlags.Players or espFlags.Islands or espFlags.Berries
         if anyOn then
-            if not AutoESP.IsRunning() then
-                AutoESP.Start({ Active = true })
-            end
+            AutoESP.Start({ Active = true })
         else
             AutoESP.Stop()
         end
@@ -264,8 +278,8 @@ if AutoESP then
         Description = "Hiện tên, khoảng cách và thanh máu quái",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowEnemies = state })
-            ensureEspRunning()
+            espFlags.Enemies = state
+            applyEspState()
         end,
     })
 
@@ -274,8 +288,8 @@ if AutoESP then
         Description = "Hiện tên & khoảng cách các rương",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowChests = state })
-            ensureEspRunning()
+            espFlags.Chests = state
+            applyEspState()
         end,
     })
 
@@ -284,8 +298,8 @@ if AutoESP then
         Description = "Hiện tên & khoảng cách trái ác quỷ",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowFruits = state })
-            ensureEspRunning()
+            espFlags.Fruits = state
+            applyEspState()
         end,
     })
 
@@ -294,8 +308,8 @@ if AutoESP then
         Description = "Hiện tên, khoảng cách và thanh máu người chơi khác",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowPlayers = state })
-            ensureEspRunning()
+            espFlags.Players = state
+            applyEspState()
         end,
     })
 
@@ -304,8 +318,8 @@ if AutoESP then
         Description = "Hiện tên & khoảng cách các đảo trong map",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowIslands = state })
-            ensureEspRunning()
+            espFlags.Islands = state
+            applyEspState()
         end,
     })
 
@@ -314,8 +328,8 @@ if AutoESP then
         Description = "Hiện tên & khoảng cách Apple/Pineapple/Banana/Berry",
         Default = false,
         Callback = function(state)
-            AutoESP.SetConfig({ ShowBerries = state })
-            ensureEspRunning()
+            espFlags.Berries = state
+            applyEspState()
         end,
     })
 
