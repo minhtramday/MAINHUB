@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP (FIXED HIỂN THỊ)
+-- MAINHUB - FEATURE: ESP (MOBILE OPTIMIZED)
 -- File: esp.txt
--- Version: 2.1.0
+-- Version: 2.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -20,14 +20,14 @@ local Config = {
     ShowIslands  = false,
     ShowBerries  = false,
     MaxDistance  = 1500,
-    UpdateRate   = 0.15,
+    UpdateRate   = 0.25,   -- giãn ra 0.25s cho mượt máy yếu
     ShowHealth   = true,
     ShowDistance = true,
 }
 
 local _running = false
 local _thread = nil
-local _espList = {} -- [adornee] = { tag, billboard, label, barBg, bar }
+local _espMap = {} -- [adornee] = data
 
 -- ============================================================
 -- HELPER
@@ -40,42 +40,41 @@ local function getPlayerPos()
 end
 
 local function removeEspFor(adornee)
-    local data = _espList[adornee]
+    local data = _espMap[adornee]
     if data then
         if data.billboard and data.billboard.Parent then
             data.billboard:Destroy()
         end
-        _espList[adornee] = nil
+        _espMap[adornee] = nil
     end
 end
 
 local function removeAllEsp()
-    for adornee, data in pairs(_espList) do
+    for adornee, data in pairs(_espMap) do
         if data.billboard and data.billboard.Parent then
             data.billboard:Destroy()
         end
     end
-    _espList = {}
+    _espMap = {}
 end
 
-local function getOrCreateEsp(adornee, tag, color, offsetY)
-    local data = _espList[adornee]
+local function getOrCreateEsp(adornee, tag, color)
+    local data = _espMap[adornee]
     if data and data.tag == tag and data.billboard and data.billboard.Parent then
         return data
     end
     if data then removeEspFor(adornee) end
 
     local billboard = Instance.new("BillboardGui")
-    billboard.Name = "MH_ESP_" .. tag
-    billboard.Size = UDim2.new(0, 200, 0, 46)
-    billboard.StudsOffset = Vector3.new(0, offsetY or 4, 0)
+    billboard.Name = "MH_ESP"
+    billboard.Size = UDim2.new(0, 180, 0, 40)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
     billboard.AlwaysOnTop = true
     billboard.Adornee = adornee
     billboard.Parent = adornee
 
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, 0, 0, 24)
-    label.Position = UDim2.new(0, 0, 0, 0)
+    label.Size = UDim2.new(1, 0, 0, 22)
     label.BackgroundTransparency = 1
     label.TextColor3 = color
     label.TextStrokeTransparency = 0.3
@@ -85,7 +84,7 @@ local function getOrCreateEsp(adornee, tag, color, offsetY)
 
     local barBg = Instance.new("Frame")
     barBg.Size = UDim2.new(1, 0, 0, 5)
-    barBg.Position = UDim2.new(0, 0, 0, 27)
+    barBg.Position = UDim2.new(0, 0, 0, 24)
     barBg.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     barBg.BorderSizePixel = 0
     barBg.Parent = billboard
@@ -96,21 +95,16 @@ local function getOrCreateEsp(adornee, tag, color, offsetY)
     bar.BorderSizePixel = 0
     bar.Parent = barBg
 
-    local newData = {
-        tag = tag,
-        billboard = billboard,
-        label = label,
-        barBg = barBg,
-        bar = bar,
-    }
-    _espList[adornee] = newData
+    local newData = { tag = tag, billboard = billboard, label = label, barBg = barBg, bar = bar }
+    _espMap[adornee] = newData
     return newData
 end
 
 -- ============================================================
--- CẬP NHẬT TỪNG LOẠI
+-- QUÉT TỪNG LOẠI (KHÔNG DÙNG GetDescendants TOÀN MAP)
 -- ============================================================
 local function updateEnemies(myPos)
+    if not Config.ShowEnemies then return end
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return end
     for _, mob in ipairs(enemies:GetChildren()) do
@@ -118,8 +112,8 @@ local function updateEnemies(myPos)
         local hum = mob:FindFirstChildOfClass("Humanoid")
         if hrp and hum and hum.Health > 0 then
             local dist = (hrp.Position - myPos).Magnitude
-            if Config.ShowEnemies and dist <= Config.MaxDistance then
-                local data = getOrCreateEsp(hrp, "Enemy", Color3.fromRGB(255, 100, 100), 4)
+            if dist <= Config.MaxDistance then
+                local data = getOrCreateEsp(hrp, "Enemy", Color3.fromRGB(255, 100, 100))
                 local txt = mob.Name
                 if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
                 data.label.Text = txt
@@ -133,19 +127,22 @@ local function updateEnemies(myPos)
 end
 
 local function updateChests(myPos)
-    for _, d in ipairs(WS:GetDescendants()) do
-        if d:IsA("BasePart") and d.Parent then
-            local name = d.Name
-            if name == "Chest1" or name == "Chest2" or name == "Chest3" then
-                local dist = (d.Position - myPos).Magnitude
-                if Config.ShowChests and dist <= Config.MaxDistance then
-                    local data = getOrCreateEsp(d, "Chest", Color3.fromRGB(255, 215, 0), 3)
-                    local txt = name
-                    if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                    data.label.Text = txt
-                    data.barBg.Visible = false
-                else
-                    removeEspFor(d)
+    if not Config.ShowChests then return end
+    local chestFolders = {WS:FindFirstChild("Chests"), WS}
+    for _, root in ipairs(chestFolders) do
+        if root then
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("BasePart") and (d.Name == "Chest1" or d.Name == "Chest2" or d.Name == "Chest3") then
+                    local dist = (d.Position - myPos).Magnitude
+                    if dist <= Config.MaxDistance then
+                        local data = getOrCreateEsp(d, "Chest", Color3.fromRGB(255, 215, 0))
+                        local txt = d.Name
+                        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
+                        data.label.Text = txt
+                        data.barBg.Visible = false
+                    else
+                        removeEspFor(d)
+                    end
                 end
             end
         end
@@ -153,15 +150,17 @@ local function updateChests(myPos)
 end
 
 local function updateFruits(myPos)
-    for _, d in ipairs(WS:GetDescendants()) do
-        if d:IsA("Tool") and d.Parent then
+    if not Config.ShowFruits then return end
+    local fruitNames = {Apple = true, Banana = true, Pineapple = true, Berry = true}
+    for _, d in ipairs(WS:GetChildren()) do
+        if d:IsA("Tool") then
             local lower = string.lower(d.Name)
-            if string.find(lower, "fruit", 1, true) then
+            if string.find(lower, "fruit", 1, true) or fruitNames[d.Name] then
                 local handle = d:FindFirstChild("Handle")
                 if handle then
                     local dist = (handle.Position - myPos).Magnitude
-                    if Config.ShowFruits and dist <= Config.MaxDistance then
-                        local data = getOrCreateEsp(handle, "Fruit", Color3.fromRGB(100, 255, 150), 3)
+                    if dist <= Config.MaxDistance then
+                        local data = getOrCreateEsp(handle, "Fruit", Color3.fromRGB(100, 255, 150))
                         local txt = d.Name
                         if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
                         data.label.Text = txt
@@ -176,14 +175,15 @@ local function updateFruits(myPos)
 end
 
 local function updateBerries(myPos)
-    local names = {Apple = true, Pineapple = true, Banana = true, Berry = true}
-    for _, d in ipairs(WS:GetDescendants()) do
-        if d:IsA("Tool") and d.Parent and names[d.Name] then
+    if not Config.ShowBerries then return end
+    local berryNames = {Apple = true, Banana = true, Pineapple = true, Berry = true}
+    for _, d in ipairs(WS:GetChildren()) do
+        if d:IsA("Tool") and berryNames[d.Name] then
             local handle = d:FindFirstChild("Handle")
             if handle then
                 local dist = (handle.Position - myPos).Magnitude
-                if Config.ShowBerries and dist <= Config.MaxDistance then
-                    local data = getOrCreateEsp(handle, "Berry", Color3.fromRGB(255, 130, 220), 3)
+                if dist <= Config.MaxDistance then
+                    local data = getOrCreateEsp(handle, "Berry", Color3.fromRGB(255, 130, 220))
                     local txt = d.Name
                     if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
                     data.label.Text = txt
@@ -197,6 +197,7 @@ local function updateBerries(myPos)
 end
 
 local function updatePlayers(myPos)
+    if not Config.ShowPlayers then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then
             local char = plr.Character
@@ -204,8 +205,8 @@ local function updatePlayers(myPos)
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if hrp and hum and hum.Health > 0 then
                 local dist = (hrp.Position - myPos).Magnitude
-                if Config.ShowPlayers and dist <= Config.MaxDistance then
-                    local data = getOrCreateEsp(hrp, "Player", Color3.fromRGB(100, 180, 255), 4)
+                if dist <= Config.MaxDistance then
+                    local data = getOrCreateEsp(hrp, "Player", Color3.fromRGB(100, 180, 255))
                     local txt = plr.Name
                     if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
                     data.label.Text = txt
@@ -220,41 +221,28 @@ local function updatePlayers(myPos)
 end
 
 local function updateIslands(myPos)
-    local candidates = {}
-
-    local function collect(container)
-        if not container then return end
-        for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("BasePart") and item.Name ~= "Sea" then
-                table.insert(candidates, item)
-            end
-        end
-    end
-
+    if not Config.ShowIslands then return end
     local worldOrigin = WS:FindFirstChild("_WorldOrigin")
-    if worldOrigin then
-        collect(worldOrigin:FindFirstChild("Locations"))
-    end
-    collect(WS:FindFirstChild("Locations"))
-    collect(WS:FindFirstChild("Islands"))
-    collect(WS:FindFirstChild("Map"))
-
-    for _, part in ipairs(candidates) do
-        local dist = (part.Position - myPos).Magnitude
-        if Config.ShowIslands and dist <= Config.MaxDistance then
-            local data = getOrCreateEsp(part, "Island", Color3.fromRGB(120, 255, 255), 3)
-            local txt = part.Name
-            if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-            data.label.Text = txt
-            data.barBg.Visible = false
-        else
-            removeEspFor(part)
+    local locations = worldOrigin and worldOrigin:FindFirstChild("Locations")
+    if not locations then return end
+    for _, isl in ipairs(locations:GetChildren()) do
+        if isl:IsA("BasePart") and isl.Name ~= "Sea" then
+            local dist = (isl.Position - myPos).Magnitude
+            if dist <= Config.MaxDistance then
+                local data = getOrCreateEsp(isl, "Island", Color3.fromRGB(120, 255, 255))
+                local txt = isl.Name
+                if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
+                data.label.Text = txt
+                data.barBg.Visible = false
+            else
+                removeEspFor(isl)
+            end
         end
     end
 end
 
 -- ============================================================
--- LOOP
+-- VÒNG LẶP CHÍNH
 -- ============================================================
 local function espLoop()
     while _running do
@@ -262,12 +250,12 @@ local function espLoop()
         if Config.Active then
             local myPos = getPlayerPos()
             if myPos then
-                pcall(updateEnemies, myPos)
-                pcall(updateChests, myPos)
-                pcall(updateFruits, myPos)
-                pcall(updateBerries, myPos)
-                pcall(updatePlayers, myPos)
-                pcall(updateIslands, myPos)
+                updateEnemies(myPos)
+                updateChests(myPos)
+                updateFruits(myPos)
+                updateBerries(myPos)
+                updatePlayers(myPos)
+                updateIslands(myPos)
             end
         end
     end
@@ -305,10 +293,6 @@ function Module.SetConfig(cfg)
     if not cfg then return end
     for k, v in pairs(Config) do
         if cfg[k] ~= nil then Config[k] = v end
-    end
-    if not Config.ShowEnemies and not Config.ShowChests and not Config.ShowFruits
-        and not Config.ShowPlayers and not Config.ShowIslands and not Config.ShowBerries then
-        removeAllEsp()
     end
 end
 
