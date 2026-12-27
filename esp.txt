@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP (FIXED START ORDER)
+-- MAINHUB - FEATURE: ESP (LIGHTWEIGHT MOBILE)
 -- File: esp.txt
--- Version: 2.4.0
+-- Version: 3.0.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -19,10 +19,11 @@ local Config = {
     ShowPlayers  = false,
     ShowIslands  = false,
     ShowBerries  = false,
-    MaxDistance  = 99999,
-    UpdateRate   = 0.2,
+    MaxDistance  = 1000,
+    UpdateRate   = 0.45,
     ShowHealth   = true,
     ShowDistance = true,
+    MaxPerType   = 20,
 }
 
 local _running = false
@@ -39,18 +40,14 @@ end
 local function removeEspFor(adornee)
     local data = _espMap[adornee]
     if data then
-        if data.billboard then
-            pcall(function() data.billboard:Destroy() end)
-        end
+        if data.billboard then pcall(function() data.billboard:Destroy() end) end
         _espMap[adornee] = nil
     end
 end
 
 local function removeAllEsp()
     for _, data in pairs(_espMap) do
-        if data.billboard then
-            pcall(function() data.billboard:Destroy() end)
-        end
+        if data.billboard then pcall(function() data.billboard:Destroy() end) end
     end
     _espMap = {}
 end
@@ -64,14 +61,14 @@ local function getOrCreateEsp(adornee, tag, color, yOffset)
 
     local billboard = Instance.new("BillboardGui")
     billboard.Name = "MH_ESP_" .. tag
-    billboard.Size = UDim2.new(0, 180, 0, 42)
+    billboard.Size = UDim2.new(0, 160, 0, 36)
     billboard.StudsOffset = Vector3.new(0, yOffset or 3, 0)
     billboard.AlwaysOnTop = true
     billboard.Adornee = adornee
     billboard.Parent = adornee
 
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, 0, 0, 24)
+    label.Size = UDim2.new(1, 0, 0, 20)
     label.BackgroundTransparency = 1
     label.TextColor3 = color
     label.TextStrokeTransparency = 0.3
@@ -80,8 +77,8 @@ local function getOrCreateEsp(adornee, tag, color, yOffset)
     label.Parent = billboard
 
     local barBg = Instance.new("Frame")
-    barBg.Size = UDim2.new(1, 0, 0, 5)
-    barBg.Position = UDim2.new(0, 0, 0, 26)
+    barBg.Size = UDim2.new(1, 0, 0, 4)
+    barBg.Position = UDim2.new(0, 0, 0, 22)
     barBg.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     barBg.BorderSizePixel = 0
     barBg.Parent = billboard
@@ -101,92 +98,140 @@ local function updateEnemies(myPos)
     if not Config.ShowEnemies then return end
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return end
+
+    local list = {}
     for _, mob in ipairs(enemies:GetChildren()) do
         local hrp = mob:FindFirstChild("HumanoidRootPart")
         local head = mob:FindFirstChild("Head") or hrp
         local hum = mob:FindFirstChildOfClass("Humanoid")
         if head and hum and hum.Health > 0 then
-            local dist = (head.Position - myPos).Magnitude
-            if dist <= Config.MaxDistance then
-                local data = getOrCreateEsp(head, "Enemy", Color3.fromRGB(255, 100, 100), 3)
-                local txt = mob.Name
-                if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                data.label.Text = txt
-                data.barBg.Visible = Config.ShowHealth
-                data.bar.Size = UDim2.new(math.clamp(hum.Health / hum.MaxHealth, 0, 1), 0, 1, 0)
-            else
-                removeEspFor(head)
+            local d = (head.Position - myPos).Magnitude
+            if d <= Config.MaxDistance then
+                table.insert(list, { mob = mob, head = head, hum = hum, dist = d })
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.head] = true
+        local data = getOrCreateEsp(item.head, "Enemy", Color3.fromRGB(255, 100, 100), 3)
+        local txt = item.mob.Name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = Config.ShowHealth
+        data.bar.Size = UDim2.new(math.clamp(item.hum.Health / item.hum.MaxHealth, 0, 1), 0, 1, 0)
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Enemy" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
 local function updateChests(myPos)
     if not Config.ShowChests then return end
-    for _, d in ipairs(WS:GetDescendants()) do
+    local chestsFolder = WS:FindFirstChild("Chests")
+    local roots = chestsFolder and chestsFolder:GetChildren() or WS:GetChildren()
+    local list = {}
+    for _, d in ipairs(roots) do
         if d:IsA("BasePart") and (d.Name == "Chest1" or d.Name == "Chest2" or d.Name == "Chest3") then
             local dist = (d.Position - myPos).Magnitude
             if dist <= Config.MaxDistance then
-                local data = getOrCreateEsp(d, "Chest", Color3.fromRGB(255, 215, 0), 3)
-                local txt = d.Name
-                if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                data.label.Text = txt
-                data.barBg.Visible = false
-            else
-                removeEspFor(d)
+                table.insert(list, { part = d, dist = dist })
+            end
+        elseif d:IsA("Model") and (d.Name == "Chest1" or d.Name == "Chest2" or d.Name == "Chest3") then
+            local p = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart", true)
+            if p then
+                local dist = (p.Position - myPos).Magnitude
+                if dist <= Config.MaxDistance then
+                    table.insert(list, { part = p, dist = dist })
+                end
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.part] = true
+        local data = getOrCreateEsp(item.part, "Chest", Color3.fromRGB(255, 215, 0), 3)
+        local txt = item.part.Name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = false
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Chest" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
 local function updateFruits(myPos)
     if not Config.ShowFruits then return end
+    local list = {}
     for _, d in ipairs(WS:GetChildren()) do
         if d:IsA("Tool") then
-            local lower = string.lower(d.Name)
-            if string.find(lower, "fruit", 1, true) then
+            local low = string.lower(d.Name)
+            if string.find(low, "fruit", 1, true) then
                 local handle = d:FindFirstChild("Handle")
                 if handle then
                     local dist = (handle.Position - myPos).Magnitude
                     if dist <= Config.MaxDistance then
-                        local data = getOrCreateEsp(handle, "Fruit", Color3.fromRGB(100, 255, 150), 3)
-                        local txt = d.Name
-                        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                        data.label.Text = txt
-                        data.barBg.Visible = false
-                    else
-                        removeEspFor(handle)
+                        table.insert(list, { part = handle, name = d.Name, dist = dist })
                     end
                 end
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.part] = true
+        local data = getOrCreateEsp(item.part, "Fruit", Color3.fromRGB(100, 255, 150), 3)
+        local txt = item.name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = false
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Fruit" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
 local function updateBerries(myPos)
     if not Config.ShowBerries then return end
     local names = {Apple = true, Banana = true, Pineapple = true, Berry = true}
+    local list = {}
     for _, d in ipairs(WS:GetChildren()) do
         if d:IsA("Tool") and names[d.Name] then
             local handle = d:FindFirstChild("Handle")
             if handle then
                 local dist = (handle.Position - myPos).Magnitude
                 if dist <= Config.MaxDistance then
-                    local data = getOrCreateEsp(handle, "Berry", Color3.fromRGB(255, 130, 220), 3)
-                    local txt = d.Name
-                    if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                    data.label.Text = txt
-                    data.barBg.Visible = false
-                else
-                    removeEspFor(handle)
+                    table.insert(list, { part = handle, name = d.Name, dist = dist })
                 end
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.part] = true
+        local data = getOrCreateEsp(item.part, "Berry", Color3.fromRGB(255, 130, 220), 3)
+        local txt = item.name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = false
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Berry" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
 local function updatePlayers(myPos)
     if not Config.ShowPlayers then return end
+    local list = {}
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then
             local char = plr.Character
@@ -195,17 +240,25 @@ local function updatePlayers(myPos)
             if head and hum and hum.Health > 0 then
                 local dist = (head.Position - myPos).Magnitude
                 if dist <= Config.MaxDistance then
-                    local data = getOrCreateEsp(head, "Player", Color3.fromRGB(100, 180, 255), 3)
-                    local txt = plr.Name
-                    if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                    data.label.Text = txt
-                    data.barBg.Visible = Config.ShowHealth
-                    data.bar.Size = UDim2.new(math.clamp(hum.Health / hum.MaxHealth, 0, 1), 0, 1, 0)
-                else
-                    removeEspFor(head)
+                    table.insert(list, { plr = plr, head = head, hum = hum, dist = dist })
                 end
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.head] = true
+        local data = getOrCreateEsp(item.head, "Player", Color3.fromRGB(100, 180, 255), 3)
+        local txt = item.plr.Name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = Config.ShowHealth
+        data.bar.Size = UDim2.new(math.clamp(item.hum.Health / item.hum.MaxHealth, 0, 1), 0, 1, 0)
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Player" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
@@ -214,19 +267,28 @@ local function updateIslands(myPos)
     local worldOrigin = WS:FindFirstChild("_WorldOrigin")
     local locations = worldOrigin and worldOrigin:FindFirstChild("Locations")
     if not locations then return end
+    local list = {}
     for _, isl in ipairs(locations:GetChildren()) do
         if isl:IsA("BasePart") and isl.Name ~= "Sea" then
             local dist = (isl.Position - myPos).Magnitude
             if dist <= Config.MaxDistance then
-                local data = getOrCreateEsp(isl, "Island", Color3.fromRGB(120, 255, 255), 3)
-                local txt = isl.Name
-                if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(dist)) end
-                data.label.Text = txt
-                data.barBg.Visible = false
-            else
-                removeEspFor(isl)
+                table.insert(list, { part = isl, dist = dist })
             end
         end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    local shown = {}
+    for i, item in ipairs(list) do
+        if i > Config.MaxPerType then break end
+        shown[item.part] = true
+        local data = getOrCreateEsp(item.part, "Island", Color3.fromRGB(120, 255, 255), 3)
+        local txt = item.part.Name
+        if Config.ShowDistance then txt = txt .. string.format(" [%dm]", math.floor(item.dist)) end
+        data.label.Text = txt
+        data.barBg.Visible = false
+    end
+    for adornee, data in pairs(_espMap) do
+        if data.tag == "Island" and not shown[adornee] then removeEspFor(adornee) end
     end
 end
 
