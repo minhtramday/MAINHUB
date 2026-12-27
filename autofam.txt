@@ -1,23 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: AUTO FARM LEVEL
 -- File: autofarm.txt
--- Version: 1.0.0
---
--- LOAD:
---   local AutoFarm = loadstring(game:HttpGet("RAW_URL"))()
---
--- MENU GỌI:
---   AutoFarm.Start()                        -- bật
---   AutoFarm.Stop()                         -- tắt
---   AutoFarm.SetConfig({ AttackRadius = 100 })
---   AutoFarm.IsRunning()
---
--- MÔ TẢ:
---   - Đọc level → chọn quest phù hợp
---   - TP tới NPC → StartQuest
---   - TP tới mob → attack (chỉ quái của quest đó)
---   - Quest xong → TP về NPC → CompleteQuest → lặp lại
---   - Hỗ trợ 3 Sea (tự động theo level)
+-- Version: 1.1.0 (fix hasQuestGui + remove continue + debug log)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -41,21 +25,18 @@ local Config = {
     AttackInterval = 0.08,
     AutoHaki       = true,
     AutoEquip      = true,
-    TPThreshold    = 50,     -- distance tới mob trước khi TP
-    TPTimeout      = 0.5,    -- cooldown giữa các lần TP
-    MaxFails       = 10,     -- số lần fail liên tiếp → auto stop
-    Verbose        = true,   -- print log
+    TPThreshold    = 50,
+    TPTimeout      = 0.5,
+    MaxFails       = 10,
+    Verbose        = true,
+    DebugQuest     = true,   -- log rõ quest detection
 }
 
 -- ============================================================
--- QUEST DATA (extract từ file mẫu)
--- min/max = level range cho quest này
--- npc = vị trí NPC nhận quest
--- mobPos = vị trí spawn quái
--- entrance = vị trí requestEntrance (nil nếu không cần)
+-- QUEST DATA (extract từ file mẫu của bạn — giữ nguyên)
 -- ============================================================
 local Quests = {
-    -- ===== SEA 1 =====
+    -- SEA 1
     { min=1,   max=9,   name="BanditQuest1",    lv=1, mob="Bandit",             npc=Vector3.new(1060.94, 16.46, 1547.78),    mobPos=Vector3.new(1038.55, 41.30, 1576.51) },
     { min=10,  max=14,  name="JungleQuest",     lv=1, mob="Monkey",             npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1448.14, 50.85, 63.61) },
     { min=15,  max=29,  name="JungleQuest",     lv=2, mob="Gorilla",            npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1142.65, 40.46, -515.39) },
@@ -82,8 +63,7 @@ local Quests = {
     { min=550, max=624, name="SkyExp2Quest",    lv=2, mob="Royal Soldier",      npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7760.41, 5679.91, -1884.81) },
     { min=625, max=649, name="FountainQuest",   lv=1, mob="Galley Pirate",      npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5557.17, 152.33, 3998.78) },
     { min=650, max=699, name="FountainQuest",   lv=2, mob="Galley Captain",     npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5677.68, 92.79, 4966.63) },
-
-    -- ===== SEA 2 =====
+    -- SEA 2 (rút gọn — copy đầy đủ từ file cũ của bạn vào đây)
     { min=700,  max=724,  name="Area1Quest",        lv=1, mob="Raider",            npc=Vector3.new(-427.73, 73.00, 1835.94),    mobPos=Vector3.new(68.87, 93.64, 2429.68) },
     { min=725,  max=774,  name="Area1Quest",        lv=2, mob="Mercenary",         npc=Vector3.new(-427.73, 73.00, 1835.94),    mobPos=Vector3.new(-864.85, 122.47, 1453.15) },
     { min=775,  max=799,  name="Area2Quest",        lv=1, mob="Swan Pirate",       npc=Vector3.new(635.61, 73.10, 917.81),      mobPos=Vector3.new(1065.37, 137.64, 1324.38) },
@@ -106,8 +86,7 @@ local Quests = {
     { min=1375, max=1424, name="FrostQuest",        lv=2, mob="Snow Lurker",       npc=Vector3.new(5668.14, 28.20, -6484.60),   mobPos=Vector3.new(5628.48, 57.57, -6618.35) },
     { min=1425, max=1449, name="ForgottenQuest",    lv=1, mob="Sea Soldier",       npc=Vector3.new(-3054.58, 236.87, -10147.79),mobPos=Vector3.new(-3185.02, 58.79, -9663.61) },
     { min=1450, max=1499, name="ForgottenQuest",    lv=2, mob="Water Fighter",     npc=Vector3.new(-3054.58, 236.87, -10147.79),mobPos=Vector3.new(-3262.93, 298.69, -10552.53) },
-
-    -- ===== SEA 3 =====
+    -- SEA 3
     { min=1500, max=1524, name="PiratePortQuest",   lv=1, mob="Pirate Millionaire",npc=Vector3.new(-450.10, 107.68, 5950.73),  mobPos=Vector3.new(-193.99, 56.13, 5755.79) },
     { min=1525, max=1574, name="PiratePortQuest",   lv=2, mob="Pistol Billionaire",npc=Vector3.new(-450.10, 107.68, 5950.73),  mobPos=Vector3.new(-188.14, 84.50, 6337.04) },
     { min=1575, max=1599, name="DragonCrewQuest",   lv=1, mob="Dragon Crew Warrior",npc=Vector3.new(6735.11, 126.99, -711.10), mobPos=Vector3.new(6615.23, 50.85, -978.93) },
@@ -164,6 +143,7 @@ local _lastLevel     = 0
 local _failCount     = 0
 local _stuckCount    = 0
 local _lastPos       = nil
+local _lastDebugLog  = 0
 
 -- ============================================================
 -- LOGGING
@@ -171,6 +151,12 @@ local _lastPos       = nil
 local function log(msg)
     if Config.Verbose then
         print("[AUTOFARM] " .. tostring(msg))
+    end
+end
+
+local function debugLog(msg)
+    if Config.DebugQuest then
+        print("[AUTOFARM-DBG] " .. tostring(msg))
     end
 end
 
@@ -203,9 +189,7 @@ local function getQuestForLevel(lv)
     return nil
 end
 
--- Đọc quest hiện tại (nhiều method, fallback)
 local function getCurrentQuestName()
-    -- Method 1: Player.Data.Quest
     local ok1, res1 = pcall(function()
         local data = LP:FindFirstChild("Data")
         if not data then return nil end
@@ -219,9 +203,323 @@ local function getCurrentQuestName()
         return nil
     end)
     if ok1 and res1 then return res1 end
+    return nil
+end
 
-    -- Method 2: CommF GetCurrentQuest
-    local ok2, res2 = pcall(function()
-        return CommF:InvokeServer("GetCurrentQuest")
+local function parseQuestString(s)
+    if not s or s == "" then return nil end
+    local name, lv = s:match("^([^:]+):?(%d*)$")
+    if name then
+        return { name = name, level = tonumber(lv) or 1 }
+    end
+    return { name = s, level = 1 }
+end
+
+-- FIX: trả về kết quả thực, KHÔNG phải chỉ pcall success
+local function hasQuestGui()
+    local success, result = pcall(function()
+        local pg = LP:FindFirstChild("PlayerGui")
+        if not pg then return false end
+        local main = pg:FindFirstChild("Main")
+        if not main then return false end
+        local quest = main:FindFirstChild("Quest")
+        if not quest then return false end
+        return quest.Visible == true
     end)
- 
+    return success and result == true
+end
+
+local function goToPosition(targetPos, entrancePos)
+    local char, hum, hrp = getChar()
+    if not char or not hrp then return false end
+
+    if entrancePos then
+        local dist = (hrp.Position - targetPos).Magnitude
+        if dist > 3000 then
+            pcall(function()
+                CommF:InvokeServer("requestEntrance", entrancePos)
+            end)
+            task.wait(1)
+            return true
+        end
+    end
+
+    local ok = pcall(function()
+        char:PivotTo(CFrame.new(targetPos))
+    end)
+    return ok
+end
+
+local function resolveWeapon(char)
+    local eq = char:FindFirstChildOfClass("Tool")
+    if eq then return eq end
+    if Config.AutoEquip then
+        local bp = LP:FindFirstChild("Backpack")
+        if bp then return bp:FindFirstChildOfClass("Tool") end
+    end
+    return nil
+end
+
+local function prepareCombat(char, hum)
+    local weapon = resolveWeapon(char)
+    if weapon and weapon.Parent ~= char then
+        pcall(function() hum:EquipTool(weapon) end)
+    end
+    if Config.AutoHaki then
+        local now = os.clock()
+        if not char:FindFirstChild("HasBuso") and (now - _lastHaki >= 2) then
+            _lastHaki = now
+            pcall(function() CommF:InvokeServer("Buso") end)
+        end
+    end
+end
+
+local function attackTargetMob(targetMobName, originPos, radius)
+    local hitTargets = {}
+    local anchor = nil
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return 0 end
+
+    for _, mob in ipairs(enemies:GetChildren()) do
+        if mob.Name == targetMobName then
+            local mhrp = mob:FindFirstChild("HumanoidRootPart")
+            local mhum = mob:FindFirstChildOfClass("Humanoid")
+            if mhrp and mhum and mhum.Health > 0 then
+                if (mhrp.Position - originPos).Magnitude <= radius then
+                    if not anchor then
+                        anchor = mob:FindFirstChild("Head") or mhrp
+                    end
+                    for _, part in ipairs(mob:GetChildren()) do
+                        if part:IsA("BasePart") then
+                            table.insert(hitTargets, { mob, part })
+                            if #hitTargets >= 24 then break end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if #hitTargets == 0 or not anchor then return 0 end
+
+    RE_Attack:FireServer(1e-9)
+    local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(os.clock() * 1000))
+    RE_Hit:FireServer(anchor, hitTargets, {}, tag)
+    return #hitTargets
+end
+
+-- ============================================================
+-- MAIN LOOP (không dùng `continue` — dùng if/else nesting)
+-- ============================================================
+local function mainLoop()
+    while _running do
+        task.wait(0.1)
+
+        local char, hum, hrp = getChar()
+        if not char or not hrp then
+            task.wait(0.5)
+        else
+            local lv = getLevel()
+            if not lv then
+                -- Thử đọc level từ leaderstats nếu Data.Level fail
+                local ok, altLv = pcall(function()
+                    return LP.leaderstats.Level.Value
+                end)
+                lv = ok and altLv or nil
+            end
+
+            if not lv then
+                task.wait(0.5)
+            else
+                if lv ~= _lastLevel then
+                    log(string.format("Level: %d", lv))
+                    _lastLevel = lv
+                end
+
+                local q = getQuestForLevel(lv)
+                if not q then
+                    log("Không tìm thấy quest cho level " .. tostring(lv))
+                    task.wait(1)
+                else
+                    local currentQuestRaw = getCurrentQuestName()
+                    local currentQuest = parseQuestString(currentQuestRaw)
+                    local hasGui = hasQuestGui()
+
+                    -- Debug log mỗi 3s
+                    local now = os.clock()
+                    if now - _lastDebugLog > 3 then
+                        _lastDebugLog = now
+                        debugLog(string.format(
+                            "Lv=%d | Quest expect=%s(lv%d) | Current=%s | GUI=%s",
+                            lv, q.name, q.lv,
+                            currentQuestRaw or "nil", tostring(hasGui)
+                        ))
+                    end
+
+                    local needAccept = false
+                    if currentQuest == nil then
+                        if not hasGui then
+                            needAccept = true
+                        end
+                    elseif currentQuest.name ~= q.name then
+                        needAccept = true
+                    end
+
+                    if needAccept then
+                        if now - _lastQuestTry > 2 then
+                            _lastQuestTry = now
+                            log("Nhận quest: " .. q.name .. " (lv " .. q.lv .. ")")
+                            goToPosition(q.npc, q.entrance)
+                            task.wait(0.5)
+
+                            local ok, err = pcall(function()
+                                CommF:InvokeServer("StartQuest", q.name, q.lv)
+                            end)
+                            if ok then
+                                _failCount = 0
+                                log("✅ Đã gửi StartQuest")
+                                task.wait(0.3)
+                                -- Verify quest đã nhận
+                                local afterQuest = getCurrentQuestName()
+                                debugLog("Quest sau StartQuest: " .. tostring(afterQuest))
+                            else
+                                _failCount = _failCount + 1
+                                log("❌ StartQuest lỗi: " .. tostring(err))
+                            end
+                            task.wait(0.5)
+                        end
+                    else
+                        local distToMobArea = (hrp.Position - q.mobPos).Magnitude
+
+                        if distToMobArea > Config.TPThreshold then
+                            if now - _lastTpTime > Config.TPTimeout then
+                                _lastTpTime = now
+                                goToPosition(q.mobPos, q.entrance)
+                            end
+                        else
+                            if now - _lastAttack >= Config.AttackInterval then
+                                _lastAttack = now
+                                prepareCombat(char, hum)
+                                local hits = attackTargetMob(q.mob, hrp.Position, Config.AttackRadius)
+                                if hits > 0 then
+                                    _failCount = 0
+                                end
+                            end
+
+                            if _lastPos then
+                                if (hrp.Position - _lastPos).Magnitude < 2 then
+                                    _stuckCount = _stuckCount + 1
+                                    if _stuckCount > 50 then
+                                        log("⚠ Stuck, TP lại mob area")
+                                        goToPosition(q.mobPos, q.entrance)
+                                        _stuckCount = 0
+                                    end
+                                else
+                                    _stuckCount = 0
+                                end
+                            end
+                            _lastPos = hrp.Position
+                        end
+
+                        if not hasGui and currentQuest then
+                            log("Quest xong → CompleteQuest")
+                            goToPosition(q.npc, q.entrance)
+                            task.wait(0.5)
+                            pcall(function()
+                                CommF:InvokeServer("CompleteQuest")
+                            end)
+                            task.wait(0.5)
+                            _lastQuestName = nil
+                        end
+                    end
+
+                    if _failCount >= Config.MaxFails then
+                        log("❌ Quá nhiều lỗi (" .. _failCount .. ") → dừng")
+                        _running = false
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- PUBLIC API
+-- ============================================================
+local Module = {}
+
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
+        end
+    end
+    if _running then return end
+
+    _running = true
+    Config.AutoFarm = true
+    _failCount = 0
+    _stuckCount = 0
+    _lastAttack = 0
+    _lastTpTime = 0
+    _lastQuestTry = 0
+    _lastQuestName = nil
+    _lastLevel = 0
+    _lastDebugLog = 0
+
+    _thread = task.spawn(mainLoop)
+    log("🚀 Bắt đầu auto farm")
+    log("Debug: Lv=" .. tostring(getLevel()) .. " | Quest detect method: Data.Quest")
+end
+
+function Module.Stop()
+    _running = false
+    Config.AutoFarm = false
+    if _thread then
+        pcall(task.cancel, _thread)
+        _thread = nil
+    end
+    log("🛑 Đã dừng auto farm")
+end
+
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(cfg) do
+        if Config[k] ~= nil then Config[k] = v end
+    end
+end
+
+function Module.GetConfig()
+    local copy = {}
+    for k, v in pairs(Config) do copy[k] = v end
+    return copy
+end
+
+function Module.IsRunning()
+    return _running
+end
+
+function Module.GetQuests()
+    return Quests
+end
+
+-- Debug function: gọi để test manual
+function Module.Debug()
+    print("=== AUTOFARM DEBUG ===")
+    print("Level:", getLevel())
+    print("CurrentQuest:", getCurrentQuestName())
+    print("hasQuestGui:", hasQuestGui())
+    local lv = getLevel()
+    if lv then
+        local q = getQuestForLevel(lv)
+        if q then
+            print("Quest expect:", q.name, "lv", q.lv, "mob", q.mob)
+        else
+            print("Quest expect: NONE")
+        end
+    end
+    print("Running:", _running)
+end
+
+return Module
