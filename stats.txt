@@ -1,0 +1,183 @@
+-- ============================================================
+-- MAINHUB - FEATURE: AUTO STATS (CỘNG CHỈ SỐ TỰ ĐỘNG)
+-- File: stats.txt
+-- Version: 1.0.0
+--
+-- API:
+--   local Stats = loadstring(game:HttpGet("RAW_URL"))()
+--   Stats.Start({ StatType = "Melee", Mode = "All" })
+--   Stats.Stop()
+--   Stats.AllocateOnce("Defense", 10)
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+
+local LP = Players.LocalPlayer
+local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+local Config = {
+    Active   = false,
+    StatType = "Melee", -- "Melee" | "Defense" | "Sword" | "Gun" | "Blox Fruit" | "Demon Fruit"
+    Mode     = "All",   -- "All" (cộng hết) | "Continuous" (cộng khi có điểm) | "Off"
+    Delay    = 0.25,
+    ShowDebug = false,
+}
+
+local _running = false
+local _thread = nil
+
+-- Map tên hiển thị sang key server
+local STAT_KEYS = {
+    ["Melee"]       = "Melee",
+    ["Defense"]     = "Defense",
+    ["Sword"]       = "Sword",
+    ["Gun"]         = "Gun",
+    ["Blox Fruit"]  = "Demon Fruit",
+    ["Demon Fruit"] = "Demon Fruit",
+}
+
+local function getPoints()
+    local ok, val = pcall(function()
+        return LP.Data.Points.Value
+    end)
+    if ok and type(val) == "number" then return val end
+    return 0
+end
+
+local function getStatKey(statName)
+    return STAT_KEYS[statName] or "Melee"
+end
+
+-- Cộng 1 lần số điểm chỉ định vào stat
+local function allocate(statName, amount)
+    amount = tonumber(amount) or 1
+    if amount <= 0 then return false end
+
+    local key = getStatKey(statName)
+    local ok = pcall(function()
+        CommF:InvokeServer("AddPoint", key, amount)
+    end)
+
+    if Config.ShowDebug then
+        print(string.format("[STATS] AddPoint %s x%d | ok=%s", key, amount, tostring(ok)))
+    end
+    return ok
+end
+
+local function allocateAll(statName)
+    local pts = getPoints()
+    if pts <= 0 then return false end
+    return allocate(statName, pts)
+end
+
+-- Cộng từng điểm (dùng khi cần chia nhiều stat)
+function Module.SplitStats(weights)
+    -- weights: { Melee = 50, Defense = 50 } -> chia theo tỉ lệ
+    local totalWeight = 0
+    for _, w in pairs(weights) do totalWeight = totalWeight + w end
+    if totalWeight <= 0 then return end
+
+    local pts = getPoints()
+    if pts <= 0 then return end
+
+    for statName, w in pairs(weights) do
+        local amount = math.floor(pts * (w / totalWeight))
+        if amount > 0 then
+            allocate(statName, amount)
+            task.wait(Config.Delay)
+        end
+    end
+end
+
+local function autoLoop()
+    local lastDebug = 0
+    while _running do
+        task.wait(Config.Delay)
+
+        if Config.Mode == "All" then
+            local pts = getPoints()
+            if pts > 0 then
+                allocateAll(Config.StatType)
+                if Config.ShowDebug then
+                    print(string.format("[STATS] Đã cộng hết %d điểm vào %s", pts, Config.StatType))
+                end
+            end
+            _running = false
+            break
+
+        elseif Config.Mode == "Continuous" then
+            local pts = getPoints()
+            if pts > 0 then
+                allocateAll(Config.StatType)
+            end
+        end
+
+        if Config.ShowDebug and os.clock() - lastDebug > 3 then
+            lastDebug = os.clock()
+            print(string.format("[STATS] Điểm còn lại: %d | Đang cộng: %s", getPoints(), Config.StatType))
+        end
+    end
+end
+
+-- ============================================================
+-- PUBLIC API
+-- ============================================================
+local Module = {}
+
+function Module.AllocateOnce(statName, amount)
+    return allocate(statName or Config.StatType, amount or 1)
+end
+
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
+        end
+    end
+    if _running then return Module end
+
+    _running = true
+    Config.Active = true
+    _thread = task.spawn(autoLoop)
+    return Module
+end
+
+function Module.Stop()
+    _running = false
+    Config.Active = false
+    if _thread then
+        pcall(task.cancel, _thread)
+        _thread = nil
+    end
+end
+
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(Config) do
+        if cfg[k] ~= nil then Config[k] = v end
+    end
+end
+
+function Module.GetConfig()
+    local cp = {}
+    for k, v in pairs(Config) do cp[k] = v end
+    return cp
+end
+
+function Module.GetPoints()
+    return getPoints()
+end
+
+function Module.IsRunning()
+    return _running
+end
+
+function Module.ToggleDebug()
+    Config.ShowDebug = not Config.ShowDebug
+end
+
+_G.AutoStats = Module
+return Module
