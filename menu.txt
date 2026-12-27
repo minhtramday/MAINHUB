@@ -1,0 +1,245 @@
+-- ============================================================
+-- MAINHUB - MAIN MENU (NovaUI)
+-- File: menu.txt
+-- Version: 1.0.0
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
+
+-- Load UI Library
+local NovaUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua"))()
+
+-- Load toàn bộ feature modules
+local AttackNear = loadstring(game:HttpGet(BASE_URL .. "attack.txt"))()
+local Teleport   = loadstring(game:HttpGet(BASE_URL .. "teleport.txt"))()
+local AutoFarm   = loadstring(game:HttpGet(BASE_URL .. "autofam.txt"))()
+local GomMob     = loadstring(game:HttpGet(BASE_URL .. "gomp.txt"))()
+local AutoChest  = loadstring(game:HttpGet(BASE_URL .. "chest.txt"))()
+
+-- Tạo cửa sổ chính
+local Win = NovaUI.CreateWindow({
+    Title = "MAINHUB",
+    Subtitle = "v1.0",
+    ToggleKey = Enum.KeyCode.RightShift,
+    BlurEnabled = true,
+    Size = UDim2.fromOffset(660, 430),
+})
+
+------------------------------------------------------------
+-- TAB 1: CÀI ĐẶT (Attack nằm ở đây theo yêu cầu trước)
+------------------------------------------------------------
+local SettingTab = Win:AddTab("Cài Đặt")
+
+SettingTab:AddSection("Đánh Xa (Attack)")
+
+local attackToggle = SettingTab:AddToggle({
+    Name = "Auto Đánh Xa",
+    Description = "Đánh mọi quái trong tầm",
+    Default = false,
+    Callback = function(state)
+        if state then
+            AttackNear.Start({
+                Radius = AttackNear.GetConfig().Radius,
+                Interval = AttackNear.GetConfig().Interval,
+            })
+            Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
+        else
+            AttackNear.Stop()
+            Win:Notify("Attack", "Đã tắt Auto Đánh Xa", 2)
+        end
+    end,
+})
+
+SettingTab:AddSlider({
+    Name = "Bán Kính Đánh Xa",
+    Min = 20,
+    Max = 200,
+    Default = 80,
+    Callback = function(v)
+        AttackNear.SetConfig({ Radius = v })
+    end,
+})
+
+SettingTab:AddSlider({
+    Name = "Tốc Độ Đánh (0.04 - 1s)",
+    Min = 4,
+    Max = 100,
+    Default = 8,
+    Callback = function(v)
+        AttackNear.SetConfig({ Interval = v / 100 })
+    end,
+})
+
+------------------------------------------------------------
+-- TAB 2: AUTO FARM
+------------------------------------------------------------
+local FarmTab = Win:AddTab("Auto Farm")
+
+FarmTab:AddSection("Cày Cấp Tự Động")
+
+FarmTab:AddToggle({
+    Name = "Auto Farm Level",
+    Description = "Tự nhận quest, bay chậm tới quái và trả quest",
+    Default = false,
+    Callback = function(state)
+        if state then
+            AutoFarm.Start({
+                AttackNear = AttackNear,
+                ShowDebug = false,
+                FlySpeed = 130,
+                HoverHeight = 12,
+                AttackRadius = 35,
+            })
+            Win:Notify("Auto Farm", "Đã bật Auto Farm Level", 2)
+        else
+            AutoFarm.Stop()
+            Win:Notify("Auto Farm", "Đã tắt Auto Farm Level", 2)
+        end
+    end,
+})
+
+FarmTab:AddSlider({
+    Name = "Tốc Độ Bay",
+    Min = 50,
+    Max = 250,
+    Default = 130,
+    Callback = function(v)
+        AutoFarm.SetConfig({ FlySpeed = v })
+    end,
+})
+
+FarmTab:AddSlider({
+    Name = "Độ Cao Lơ Lửng",
+    Min = 5,
+    Max = 30,
+    Default = 12,
+    Callback = function(v)
+        AutoFarm.SetConfig({ HoverHeight = v })
+    end,
+})
+
+FarmTab:AddSlider({
+    Name = "Tầm Đánh Khi Farm",
+    Min = 20,
+    Max = 100,
+    Default = 35,
+    Callback = function(v)
+        AutoFarm.SetConfig({ AttackRadius = v })
+    end,
+})
+
+------------------------------------------------------------
+-- TAB 3: GOM QUÁI & CHEST
+------------------------------------------------------------
+local UtilityTab = Win:AddTab("Tiện Ích")
+
+UtilityTab:AddSection("Gom Quái")
+
+UtilityTab:AddToggle({
+    Name = "Gom Quái (Mob Gather)",
+    Description = "Kéo quái đúng tên nhiệm vụ về 1 chỗ",
+    Default = false,
+    Callback = function(state)
+        if state then
+            GomMob.Start({
+                UseQuestName = true,
+                Range = 250,
+                GatherRadius = 3,
+                Interval = 0.2,
+                ShowDebug = false,
+            })
+            Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
+        else
+            GomMob.Stop()
+            Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
+        end
+    end,
+})
+
+UtilityTab:AddSection("Tự Động Nhặt Rương")
+
+UtilityTab:AddToggle({
+    Name = "Auto Chest",
+    Description = "Tự bay tới mở toàn bộ rương gần nhất",
+    Default = false,
+    Callback = function(state)
+        if state then
+            AutoChest.Start({
+                FlySpeed = 150,
+                Range = 2500,
+                ShowDebug = false,
+            })
+            Win:Notify("Auto Chest", "Đã bật Auto Chest", 2)
+        else
+            AutoChest.Stop()
+            Win:Notify("Auto Chest", "Đã tắt Auto Chest", 2)
+        end
+    end,
+})
+
+UtilityTab:AddSlider({
+    Name = "Tốc Độ Bay Rương",
+    Min = 80,
+    Max = 250,
+    Default = 150,
+    Callback = function(v)
+        AutoChest.SetConfig({ FlySpeed = v })
+    end,
+})
+
+------------------------------------------------------------
+-- TAB 4: DỊCH CHUYỂN
+------------------------------------------------------------
+local TeleTab = Win:AddTab("Dịch Chuyển")
+
+TeleTab:AddSection("Đảo Sea 1")
+
+local islandList = {}
+for name in pairs(Teleport.GetList()) do
+    table.insert(islandList, name)
+end
+table.sort(islandList)
+
+-- Tạo nút dịch chuyển cho từng đảo
+for _, name in ipairs(islandList) do
+    TeleTab:AddButton({
+        Name = "Đến: " .. name,
+        Description = "Dịch chuyển tới " .. name,
+        Callback = function()
+            local ok, msg = Teleport.To(name)
+            Win:Notify("Dịch Chuyển", msg or ("Đã tới " .. name), 2)
+        end,
+    })
+end
+
+------------------------------------------------------------
+-- TAB 5: THÔNG TIN
+------------------------------------------------------------
+local InfoTab = Win:AddTab("Thông Tin")
+
+InfoTab:AddLabel("MAINHUB - Blox Fruits")
+InfoTab:AddLabel("Phím tắt ẩn/hiện menu: RightShift")
+InfoTab:AddLabel("Kéo thanh tiêu đề để di chuyển menu")
+
+InfoTab:AddButton({
+    Name = "Ẩn Menu",
+    Description = "Ẩn bảng điều khiển (dùng nút nổi để mở lại)",
+    Callback = function()
+        Win:SetVisible(false)
+    end,
+})
+
+------------------------------------------------------------
+-- CLEANUP KHI THOÁT
+------------------------------------------------------------
+_G.MAINHUB_STOP = function()
+    pcall(function() AttackNear.Stop() end)
+    pcall(function() AutoFarm.Stop() end)
+    pcall(function() GomMob.Stop() end)
+    pcall(function() AutoChest.Stop() end)
+    pcall(function() Win:Destroy() end)
+end
+
+Win:Notify("MAINHUB", "Đã tải menu thành công!", 3)
