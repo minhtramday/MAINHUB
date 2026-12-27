@@ -1,0 +1,155 @@
+-- ============================================================
+-- MAINHUB - TEST: ĐÁNH QUÁI GẦN NHẤT (STANDALONE)
+-- Paste vào executor → chạy → auto attack ngay
+-- Dừng: _G.MAINHUB_Stop()
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players           = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace         = game:GetService("Workspace")
+
+local LP = Players.LocalPlayer
+local Net       = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+local RE_Attack = Net:WaitForChild("RE/RegisterAttack")
+local RE_Hit    = Net:WaitForChild("RE/RegisterHit")
+local CommF     = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+-- Dừng vòng lặp cũ nếu chạy lại
+if _G.MAINHUB_Stop then
+    pcall(_G.MAINHUB_Stop)
+end
+local _running = true
+_G.MAINHUB_Stop = function()
+    _running = false
+    print("[MAINHUB] Đã dừng.")
+end
+
+-- ============================================================
+-- CONFIG (sửa ở đây để test)
+-- ============================================================
+_G.MAINHUB = {
+    AutoAttackNear = false,   -- <<< BẬT SẴN ĐỂ TEST
+    Radius         = 80,
+    Interval       = 0.08,
+    WeaponType     = "Melee", -- "Melee", "Sword", "Blox Fruit", "Gun", "" = auto
+    AutoEquip      = true,
+    AutoHaki       = true,
+}
+
+-- ============================================================
+local _isAttacking = false
+local _lastAttack  = 0
+local _lastHaki    = 0
+
+local function getAliveCharacter()
+    local char = LP.Character
+    if not char then return nil, nil, nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp or hum.Health <= 0 then
+        return nil, nil, nil
+    end
+    return char, hum, hrp
+end
+
+local function resolveWeapon(char)
+    local eq = char:FindFirstChildOfClass("Tool")
+    if eq and (not _G.MAINHUB.WeaponType or _G.MAINHUB.WeaponType == "" or eq.ToolTip == _G.MAINHUB.WeaponType) then
+        return eq
+    end
+    local bp = LP:FindFirstChild("Backpack")
+    if bp then
+        for _, item in ipairs(bp:GetChildren()) do
+            if item:IsA("Tool") and _G.MAINHUB.WeaponType and _G.MAINHUB.WeaponType ~= "" and item.ToolTip == _G.MAINHUB.WeaponType then
+                return item
+            end
+        end
+    end
+    return eq or (bp and bp:FindFirstChildOfClass("Tool"))
+end
+
+local function prepareWeaponAndHaki(char, hum)
+    if _G.MAINHUB.AutoEquip then
+        local weapon = resolveWeapon(char)
+        if weapon and weapon.Parent ~= char then
+            pcall(function() hum:EquipTool(weapon) end)
+        end
+    end
+    if _G.MAINHUB.AutoHaki then
+        local now = os.clock()
+        if not char:FindFirstChild("HasBuso") and (now - _lastHaki >= 2) then
+            _lastHaki = now
+            pcall(function() CommF:InvokeServer("Buso") end)
+        end
+    end
+end
+
+local function collectNearTargets(origin, radius, maxParts)
+    local hitTargets = {}
+    local anchor = nil
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return hitTargets, anchor end
+
+    for _, mob in ipairs(enemies:GetChildren()) do
+        if #hitTargets >= maxParts then break end
+        if mob ~= LP.Character then
+            local mhrp = mob:FindFirstChild("HumanoidRootPart")
+            local mhum = mob:FindFirstChildOfClass("Humanoid")
+            if mhrp and mhum and mhum.Health > 0 then
+                if (mhrp.Position - origin).Magnitude <= radius then
+                    if not anchor then
+                        anchor = mob:FindFirstChild("Head") or mhrp
+                    end
+                    for _, part in ipairs(mob:GetChildren()) do
+                        if part:IsA("BasePart") then
+                            table.insert(hitTargets, { mob, part })
+                            if #hitTargets >= maxParts then break end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return hitTargets, anchor
+end
+
+local function stepAttackNear()
+    if _isAttacking then return end
+    local now = os.clock()
+    local interval = math.clamp(tonumber(_G.MAINHUB.Interval) or 0.08, 0.04, 1)
+    if (now - _lastAttack) + 0.005 < interval then return end
+
+    local char, hum, hrp = getAliveCharacter()
+    if not char or not hum or not hrp then return end
+
+    _isAttacking = true
+    _lastAttack = now
+
+    pcall(function()
+        prepareWeaponAndHaki(char, hum)
+        local targets, anchor = collectNearTargets(hrp.Position, tonumber(_G.MAINHUB.Radius) or 80, 24)
+        if #targets == 0 or not anchor then return end
+
+        RE_Attack:FireServer(1e-9)
+        local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000))
+        RE_Hit:FireServer(anchor, targets, {}, tag)
+    end)
+
+    _isAttacking = false
+end
+
+task.spawn(function()
+    while _running do
+        local waitDelay = math.clamp(tonumber(_G.MAINHUB.Interval) or 0.08, 0.04, 1)
+        task.wait(waitDelay)
+        if _G.MAINHUB.AutoAttackNear then
+            stepAttackNear()
+        end
+    end
+end)
+
+print("[MAINHUB] Đang chạy: Đánh Quái Gần Nhất (Auto = true)")
+print("[MAINHUB] Dừng: _G.MAINHUB_Stop()")
+print("[MAINHUB] Đổi config: _G.MAINHUB.Radius = 120 ...")
