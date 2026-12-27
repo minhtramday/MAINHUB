@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
 -- File: attack.txt
--- Version: 1.6.0 (bắn hitbox từng con — không sót damage)
+-- Version: 1.7.0 (Ép đúng vũ khí: Melee/Sword/Gun/Fruit)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -20,7 +20,7 @@ local Config = {
     AutoAttackNear = false,
     Radius = 80,
     Interval = 0.08,
-    WeaponType = "",
+    WeaponType = "Melee",   -- "Melee" | "Sword" | "Gun" | "Blox Fruit"
     AutoEquip = true,
     AutoHaki = true,
 }
@@ -39,20 +39,41 @@ local function getAliveCharacter()
     return char, hum, hrp
 end
 
-local function resolveWeapon(char)
-    local eq = char:FindFirstChildOfClass("Tool")
-    if eq then return eq end
-    if Config.AutoEquip then
-        local bp = LP:FindFirstChild("Backpack")
-        if bp then return bp:FindFirstChildOfClass("Tool") end
+local function resolveWeapon(char, hum)
+    -- Nếu chọn Blox Fruit thì không cần Tool, Blox Fruit là skill riêng
+    if Config.WeaponType == "Blox Fruit" or Config.WeaponType == "Fruit" then
+        return nil
     end
+
+    local eq = char:FindFirstChildOfClass("Tool")
+    if eq and eq.ToolTip == Config.WeaponType then
+        return eq
+    end
+
+    local bp = LP:FindFirstChild("Backpack")
+    if bp then
+        for _, item in ipairs(bp:GetChildren()) do
+            if item:IsA("Tool") and item.ToolTip == Config.WeaponType then
+                if hum then
+                    pcall(function() hum:EquipTool(item) end)
+                end
+                return item
+            end
+        end
+    end
+
+    -- Nếu không tìm thấy tool đúng loại thì cầm tạm tool đang có
+    if eq then return eq end
+    if bp then return bp:FindFirstChildOfClass("Tool") end
     return nil
 end
 
 local function prepareWeaponAndHaki(char, hum)
-    local weapon = resolveWeapon(char)
-    if weapon and weapon.Parent ~= char then
-        pcall(function() hum:EquipTool(weapon) end)
+    if Config.AutoEquip then
+        local weapon = resolveWeapon(char, hum)
+        if weapon and weapon.Parent ~= char then
+            pcall(function() hum:EquipTool(weapon) end)
+        end
     end
     if Config.AutoHaki then
         local now = os.clock()
@@ -63,48 +84,39 @@ local function prepareWeaponAndHaki(char, hum)
     end
 end
 
--- Bắn attack cho từng mob riêng biệt trong bán kính
-local function attackEachMob(origin, radius)
+local function attackAllInRadius(origin, radius)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return 0 end
 
-    local mobsInRange = {}
+    local hitTargets = {}
+    local closestAnchor = nil
+    local closestDist = math.huge
+
     for _, mob in ipairs(enemies:GetChildren()) do
         local mhrp = mob:FindFirstChild("HumanoidRootPart")
         local mhum = mob:FindFirstChildOfClass("Humanoid")
         if mhrp and mhum and mhum.Health > 0 then
             local dist = (mhrp.Position - origin).Magnitude
             if dist <= radius then
-                table.insert(mobsInRange, { mob = mob, dist = dist })
-            end
-        end
-    end
-
-    if #mobsInRange == 0 then return 0 end
-    table.sort(mobsInRange, function(a, b) return a.dist < b.dist end)
-
-    RE_Attack:FireServer(1e-9)
-
-    local now = os.clock()
-    local hitCount = 0
-    for i, item in ipairs(mobsInRange) do
-        local mob = item.mob
-        local anchor = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
-        if anchor then
-            local parts = {}
-            for _, p in ipairs(mob:GetChildren()) do
-                if p:IsA("BasePart") then
-                    table.insert(parts, { mob, p })
+                if dist < closestDist then
+                    closestDist = dist
+                    closestAnchor = mob:FindFirstChild("Head") or mhrp
+                end
+                for _, part in ipairs(mob:GetChildren()) do
+                    if part:IsA("BasePart") then
+                        table.insert(hitTargets, { mob, part })
+                    end
                 end
             end
-            if #parts > 0 then
-                local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000)) .. "_" .. i
-                RE_Hit:FireServer(anchor, parts, {}, tag)
-                hitCount = hitCount + 1
-            end
         end
     end
-    return hitCount
+
+    if #hitTargets == 0 or not closestAnchor then return 0 end
+
+    RE_Attack:FireServer(1e-9)
+    local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(os.clock() * 1000))
+    RE_Hit:FireServer(closestAnchor, hitTargets, {}, tag)
+    return #hitTargets
 end
 
 local function stepAttackNear()
@@ -118,7 +130,7 @@ local function stepAttackNear()
 
     pcall(function()
         prepareWeaponAndHaki(char, hum)
-        attackEachMob(hrp.Position, tonumber(Config.Radius) or 80)
+        attackAllInRadius(hrp.Position, tonumber(Config.Radius) or 80)
     end)
 end
 
