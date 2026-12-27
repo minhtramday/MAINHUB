@@ -1,130 +1,141 @@
 -- ============================================================
--- MAINHUB - FEATURE: AUTO FARM LEVEL
--- File: autofarm.txt
--- Version: 1.1.0 (fix hasQuestGui + remove continue + debug log)
+-- MAINHUB - AUTO FARM LEVEL (COMPLETE)
+-- File: autofam.txt
+-- Version: 2.0.0
+-- Chạy: loadstring(game:HttpGet(URL))().Start()
+-- Dừng: _G.AF.Stop()
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace         = game:GetService("Workspace")
-
-local LP        = Players.LocalPlayer
-local Net       = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local WS = game:GetService("Workspace")
+local LP = Players.LocalPlayer
+local PG = LP:WaitForChild("PlayerGui")
+local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
+local Net = RS:WaitForChild("Modules"):WaitForChild("Net")
 local RE_Attack = Net:WaitForChild("RE/RegisterAttack")
-local RE_Hit    = Net:WaitForChild("RE/RegisterHit")
-local CommF     = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+local RE_Hit = Net:WaitForChild("RE/RegisterHit")
 
 -- ============================================================
 -- CONFIG
 -- ============================================================
 local Config = {
-    AutoFarm       = false,
-    AttackRadius   = 80,
-    AttackInterval = 0.08,
-    AutoHaki       = true,
-    AutoEquip      = true,
-    TPThreshold    = 50,
-    TPTimeout      = 0.5,
-    MaxFails       = 10,
-    Verbose        = true,
-    DebugQuest     = true,   -- log rõ quest detection
+    Radius = 80,
+    Interval = 0.08,
+    TPThreshold = 50,
+    TPTimeout = 0.5,
+    MaxFails = 15,
+    ShowDebug = true,
 }
 
 -- ============================================================
--- QUEST DATA (extract từ file mẫu của bạn — giữ nguyên)
+-- DEBUG UI (on-screen cho mobile)
+-- ============================================================
+local debugGui, debugLabel
+local debugLines = {}
+local MAX_LINES = 15
+
+local function initDebug()
+    if debugGui then return end
+    debugGui = Instance.new("ScreenGui")
+    debugGui.Name = "MAINHUB_AFDebug"
+    debugGui.ResetOnSpawn = false
+    debugGui.IgnoreGuiInset = true
+    debugGui.DisplayOrder = 999
+    debugGui.Parent = PG
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 340, 0, 230)
+    frame.Position = UDim2.new(0.5, -170, 0, 60)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BackgroundTransparency = 0.25
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = debugGui
+    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(0, 8); fc.Parent = frame
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -30, 0, 20)
+    title.Position = UDim2.new(0, 6, 0, 2)
+    title.BackgroundTransparency = 1
+    title.Text = "AUTOFARM DEBUG"
+    title.TextColor3 = Color3.fromRGB(120, 255, 150)
+    title.TextScaled = true
+    title.Font = Enum.Font.GothamBold
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = frame
+
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0, 20, 0, 20)
+    close.Position = UDim2.new(1, -22, 0, 1)
+    close.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+    close.BorderSizePixel = 0
+    close.Text = "✕"
+    close.TextColor3 = Color3.fromRGB(255, 255, 255)
+    close.TextScaled = true
+    close.Font = Enum.Font.GothamBold
+    close.Parent = frame
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 5); cc.Parent = close
+    close.MouseButton1Click:Connect(function()
+        debugGui.Enabled = false
+    end)
+
+    debugLabel = Instance.new("TextLabel")
+    debugLabel.Size = UDim2.new(1, -12, 1, -26)
+    debugLabel.Position = UDim2.new(0, 6, 0, 24)
+    debugLabel.BackgroundTransparency = 1
+    debugLabel.Text = ""
+    debugLabel.TextColor3 = Color3.fromRGB(220, 230, 240)
+    debugLabel.TextSize = 10
+    debugLabel.Font = Enum.Font.Code
+    debugLabel.TextXAlignment = Enum.TextXAlignment.Left
+    debugLabel.TextYAlignment = Enum.TextYAlignment.Top
+    debugLabel.TextWrapped = true
+    debugLabel.Parent = frame
+end
+
+local function dlog(msg, important)
+    msg = tostring(msg)
+    local line = string.format("[%.1fs] %s%s", os.clock(), important and "★ " or "", msg)
+    table.insert(debugLines, line)
+    while #debugLines > MAX_LINES do table.remove(debugLines, 1) end
+    if debugLabel then debugLabel.Text = table.concat(debugLines, "\n") end
+    print("[AF] " .. msg)
+end
+
+-- ============================================================
+-- QUEST DATA — SEA 1 (đầy đủ)
 -- ============================================================
 local Quests = {
-    -- SEA 1
-    { min=1,   max=9,   name="BanditQuest1",    lv=1, mob="Bandit",             npc=Vector3.new(1060.94, 16.46, 1547.78),    mobPos=Vector3.new(1038.55, 41.30, 1576.51) },
-    { min=10,  max=14,  name="JungleQuest",     lv=1, mob="Monkey",             npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1448.14, 50.85, 63.61) },
-    { min=15,  max=29,  name="JungleQuest",     lv=2, mob="Gorilla",            npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1142.65, 40.46, -515.39) },
-    { min=30,  max=39,  name="BuggyQuest1",     lv=1, mob="Pirate",             npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1201.09, 40.63, 3857.60) },
-    { min=40,  max=59,  name="BuggyQuest1",     lv=2, mob="Brute",              npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1387.53, 24.59, 4100.96) },
-    { min=60,  max=74,  name="DesertQuest",     lv=1, mob="Desert Bandit",      npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(985.00, 16.11, 4417.91) },
-    { min=75,  max=89,  name="DesertQuest",     lv=2, mob="Desert Officer",     npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(1547.15, 14.45, 4381.80) },
-    { min=90,  max=99,  name="SnowQuest",       lv=1, mob="Snow Bandit",        npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1356.30, 105.77, -1328.24) },
-    { min=100, max=119, name="SnowQuest",       lv=2, mob="Snowman",            npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1218.80, 138.01, -1488.03) },
-    { min=120, max=149, name="MarineQuest2",    lv=1, mob="Chief Petty Officer",npc=Vector3.new(-5035.50, 28.68, 4324.18),   mobPos=Vector3.new(-4931.16, 65.79, 4121.84) },
-    { min=150, max=174, name="SkyQuest",        lv=1, mob="Sky Bandit",         npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-4955.64, 365.46, -2908.19) },
-    { min=175, max=189, name="SkyQuest",        lv=2, mob="Dark Master",        npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-5148.17, 439.05, -2332.96) },
-    { min=190, max=209, name="PrisonerQuest",   lv=1, mob="Prisoner",           npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(4937.32, 0.33, 649.57) },
-    { min=210, max=249, name="PrisonerQuest",   lv=2, mob="Dangerous Prisoner", npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(5099.66, 0.35, 1055.76) },
-    { min=250, max=274, name="ColosseumQuest",  lv=1, mob="Toga Warrior",       npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1872.52, 49.08, -2913.81) },
-    { min=275, max=299, name="ColosseumQuest",  lv=2, mob="Gladiator",          npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1521.37, 81.20, -3066.31) },
-    { min=300, max=324, name="MagmaQuest",      lv=1, mob="Military Soldier",   npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5369.00, 61.24, 8556.49) },
-    { min=325, max=374, name="MagmaQuest",      lv=2, mob="Military Spy",       npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5787.00, 75.83, 8651.70) },
-    { min=375, max=399, name="FishmanQuest",    lv=1, mob="Fishman Warrior",    npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(60844.11, 98.46, 1298.40), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
-    { min=400, max=449, name="FishmanQuest",    lv=2, mob="Fishman Commando",   npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(61738.40, 64.21, 1433.84), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
-    { min=450, max=474, name="SkyExp1Quest",    lv=1, mob="God's Guard",        npc=Vector3.new(-4721.86, 845.30, -1953.85), mobPos=Vector3.new(-4628.05, 866.93, -1931.24), entrance=Vector3.new(-4607.82, 872.54, -1667.56) },
-    { min=475, max=524, name="SkyExp1Quest",    lv=2, mob="Shanda",             npc=Vector3.new(-7863.16, 5545.52, -378.42), mobPos=Vector3.new(-7685.15, 5601.08, -441.39), entrance=Vector3.new(-7894.62, 5547.14, -380.29) },
-    { min=525, max=549, name="SkyExp2Quest",    lv=1, mob="Royal Squad",        npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7654.25, 5637.11, -1407.76) },
-    { min=550, max=624, name="SkyExp2Quest",    lv=2, mob="Royal Soldier",      npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7760.41, 5679.91, -1884.81) },
-    { min=625, max=649, name="FountainQuest",   lv=1, mob="Galley Pirate",      npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5557.17, 152.33, 3998.78) },
-    { min=650, max=699, name="FountainQuest",   lv=2, mob="Galley Captain",     npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5677.68, 92.79, 4966.63) },
-    -- SEA 2 (rút gọn — copy đầy đủ từ file cũ của bạn vào đây)
-    { min=700,  max=724,  name="Area1Quest",        lv=1, mob="Raider",            npc=Vector3.new(-427.73, 73.00, 1835.94),    mobPos=Vector3.new(68.87, 93.64, 2429.68) },
-    { min=725,  max=774,  name="Area1Quest",        lv=2, mob="Mercenary",         npc=Vector3.new(-427.73, 73.00, 1835.94),    mobPos=Vector3.new(-864.85, 122.47, 1453.15) },
-    { min=775,  max=799,  name="Area2Quest",        lv=1, mob="Swan Pirate",       npc=Vector3.new(635.61, 73.10, 917.81),      mobPos=Vector3.new(1065.37, 137.64, 1324.38) },
-    { min=800,  max=874,  name="Area2Quest",        lv=2, mob="Factory Staff",     npc=Vector3.new(635.61, 73.10, 917.81),      mobPos=Vector3.new(533.22, 128.47, 355.63) },
-    { min=875,  max=899,  name="MarineQuest3",      lv=1, mob="Marine Lieutenant", npc=Vector3.new(-2440.99, 73.04, -3217.71),  mobPos=Vector3.new(-2489.26, 84.61, -3151.88) },
-    { min=900,  max=949,  name="MarineQuest3",      lv=2, mob="Marine Captain",    npc=Vector3.new(-2440.99, 73.04, -3217.71),  mobPos=Vector3.new(-2335.20, 79.79, -3245.87) },
-    { min=950,  max=974,  name="ZombieQuest",       lv=1, mob="Zombie",            npc=Vector3.new(-5494.34, 48.51, -794.59),   mobPos=Vector3.new(-5536.50, 101.09, -835.59) },
-    { min=975,  max=999,  name="ZombieQuest",       lv=2, mob="Vampire",           npc=Vector3.new(-5494.34, 48.51, -794.59),   mobPos=Vector3.new(-5806.11, 16.72, -1164.44) },
-    { min=1000, max=1049, name="SnowMountainQuest", lv=1, mob="Snow Trooper",      npc=Vector3.new(607.06, 401.45, -5370.55),   mobPos=Vector3.new(535.21, 432.74, -5484.92) },
-    { min=1050, max=1099, name="SnowMountainQuest", lv=2, mob="Winter Warrior",    npc=Vector3.new(607.06, 401.45, -5370.55),   mobPos=Vector3.new(1234.44, 456.95, -5174.13) },
-    { min=1100, max=1124, name="IceSideQuest",      lv=1, mob="Lab Subordinate",   npc=Vector3.new(-6061.84, 15.93, -4902.04),  mobPos=Vector3.new(-5720.56, 63.31, -4784.61) },
-    { min=1125, max=1174, name="IceSideQuest",      lv=2, mob="Horned Warrior",    npc=Vector3.new(-6061.84, 15.93, -4902.04),  mobPos=Vector3.new(-6292.75, 91.18, -5502.65) },
-    { min=1175, max=1199, name="FireSideQuest",     lv=1, mob="Magma Ninja",       npc=Vector3.new(-5429.05, 15.98, -5297.96),  mobPos=Vector3.new(-5461.84, 130.36, -5836.47) },
-    { min=1200, max=1249, name="FireSideQuest",     lv=2, mob="Lava Pirate",       npc=Vector3.new(-5429.05, 15.98, -5297.96),  mobPos=Vector3.new(-5251.19, 55.16, -4774.41) },
-    { min=1250, max=1274, name="ShipQuest1",        lv=1, mob="Ship Deckhand",     npc=Vector3.new(1040.29, 125.08, 32911.04),  mobPos=Vector3.new(921.12, 125.98, 33088.33), entrance=Vector3.new(923.21, 126.98, 32852.83) },
-    { min=1275, max=1299, name="ShipQuest1",        lv=2, mob="Ship Engineer",     npc=Vector3.new(1040.29, 125.08, 32911.04),  mobPos=Vector3.new(886.28, 40.48, 32800.83),  entrance=Vector3.new(923.21, 126.98, 32852.83) },
-    { min=1300, max=1324, name="ShipQuest2",        lv=1, mob="Ship Steward",      npc=Vector3.new(971.42, 125.08, 33245.54),   mobPos=Vector3.new(943.86, 129.58, 33444.37), entrance=Vector3.new(923.21, 126.98, 32852.83) },
-    { min=1325, max=1349, name="ShipQuest2",        lv=2, mob="Ship Officer",      npc=Vector3.new(971.42, 125.08, 33245.54),   mobPos=Vector3.new(955.38, 181.08, 33331.89), entrance=Vector3.new(923.21, 126.98, 32852.83) },
-    { min=1350, max=1374, name="FrostQuest",        lv=1, mob="Arctic Warrior",    npc=Vector3.new(5668.14, 28.20, -6484.60),   mobPos=Vector3.new(5935.45, 77.26, -6472.76), entrance=Vector3.new(-6508.56, 89.03, -132.84) },
-    { min=1375, max=1424, name="FrostQuest",        lv=2, mob="Snow Lurker",       npc=Vector3.new(5668.14, 28.20, -6484.60),   mobPos=Vector3.new(5628.48, 57.57, -6618.35) },
-    { min=1425, max=1449, name="ForgottenQuest",    lv=1, mob="Sea Soldier",       npc=Vector3.new(-3054.58, 236.87, -10147.79),mobPos=Vector3.new(-3185.02, 58.79, -9663.61) },
-    { min=1450, max=1499, name="ForgottenQuest",    lv=2, mob="Water Fighter",     npc=Vector3.new(-3054.58, 236.87, -10147.79),mobPos=Vector3.new(-3262.93, 298.69, -10552.53) },
-    -- SEA 3
-    { min=1500, max=1524, name="PiratePortQuest",   lv=1, mob="Pirate Millionaire",npc=Vector3.new(-450.10, 107.68, 5950.73),  mobPos=Vector3.new(-193.99, 56.13, 5755.79) },
-    { min=1525, max=1574, name="PiratePortQuest",   lv=2, mob="Pistol Billionaire",npc=Vector3.new(-450.10, 107.68, 5950.73),  mobPos=Vector3.new(-188.14, 84.50, 6337.04) },
-    { min=1575, max=1599, name="DragonCrewQuest",   lv=1, mob="Dragon Crew Warrior",npc=Vector3.new(6735.11, 126.99, -711.10), mobPos=Vector3.new(6615.23, 50.85, -978.93) },
-    { min=1600, max=1624, name="DragonCrewQuest",   lv=2, mob="Dragon Crew Archer",npc=Vector3.new(6735.11, 126.99, -711.10),  mobPos=Vector3.new(6818.59, 483.72, 512.73) },
-    { min=1625, max=1649, name="VenomCrewQuest",    lv=1, mob="Hydra Enforcer",    npc=Vector3.new(5446.88, 601.63, 749.46),    mobPos=Vector3.new(4547.12, 1001.60, 334.20) },
-    { min=1650, max=1699, name="VenomCrewQuest",    lv=2, mob="Venomous Assailant",npc=Vector3.new(5446.88, 601.63, 749.46),    mobPos=Vector3.new(4637.89, 1077.86, 882.42) },
-    { min=1700, max=1724, name="MarineTreeIsland",  lv=1, mob="Marine Commodore",  npc=Vector3.new(2179.99, 28.73, -6740.06),   mobPos=Vector3.new(2198.01, 128.71, -7109.50) },
-    { min=1725, max=1774, name="MarineTreeIsland",  lv=2, mob="Marine Rear Admiral",npc=Vector3.new(2179.99, 28.73, -6740.06),  mobPos=Vector3.new(3294.31, 385.41, -7048.63) },
-    { min=1775, max=1799, name="DeepForestIsland3", lv=1, mob="Fishman Raider",    npc=Vector3.new(-10582.76, 331.79, -8757.67),mobPos=Vector3.new(-10553.27, 521.38, -8176.95) },
-    { min=1800, max=1824, name="DeepForestIsland3", lv=2, mob="Fishman Captain",   npc=Vector3.new(-10583.10, 331.79, -8759.46),mobPos=Vector3.new(-10789.40, 427.19, -9131.44) },
-    { min=1825, max=1849, name="DeepForestIsland",  lv=1, mob="Forest Pirate",     npc=Vector3.new(-13232.66, 332.40, -7626.48),mobPos=Vector3.new(-13489.40, 400.30, -7770.25) },
-    { min=1850, max=1899, name="DeepForestIsland",  lv=2, mob="Mythological Pirate",npc=Vector3.new(-13232.66, 332.40, -7626.48),mobPos=Vector3.new(-13508.62, 582.46, -6985.30) },
-    { min=1900, max=1924, name="DeepForestIsland2", lv=1, mob="Jungle Pirate",     npc=Vector3.new(-12682.10, 390.89, -9902.12),mobPos=Vector3.new(-12267.10, 459.75, -10277.20) },
-    { min=1925, max=1974, name="DeepForestIsland2", lv=2, mob="Musketeer Pirate",  npc=Vector3.new(-12682.10, 390.89, -9902.12),mobPos=Vector3.new(-13291.51, 520.47, -9904.64) },
-    { min=1975, max=1999, name="HauntedQuest1",     lv=1, mob="Reborn Skeleton",   npc=Vector3.new(-9480.81, 142.13, 5566.37),  mobPos=Vector3.new(-8761.77, 183.43, 6168.33) },
-    { min=2000, max=2024, name="HauntedQuest1",     lv=2, mob="Living Zombie",     npc=Vector3.new(-9480.81, 142.13, 5566.37),  mobPos=Vector3.new(-10103.75, 238.57, 6179.76) },
-    { min=2025, max=2049, name="HauntedQuest2",     lv=1, mob="Demonic Soul",      npc=Vector3.new(-9516.99, 178.01, 6078.47),  mobPos=Vector3.new(-9712.03, 204.70, 6193.32) },
-    { min=2050, max=2074, name="HauntedQuest2",     lv=2, mob="Posessed Mummy",    npc=Vector3.new(-9516.99, 178.01, 6078.47),  mobPos=Vector3.new(-9545.78, 69.62, 6339.56) },
-    { min=2075, max=2099, name="NutsIslandQuest",   lv=1, mob="Peanut Scout",      npc=Vector3.new(-2105.53, 37.25, -10195.51), mobPos=Vector3.new(-2150.59, 122.50, -10358.99) },
-    { min=2100, max=2124, name="NutsIslandQuest",   lv=2, mob="Peanut President",  npc=Vector3.new(-2105.53, 37.25, -10195.51), mobPos=Vector3.new(-2150.59, 122.50, -10358.99) },
-    { min=2125, max=2149, name="IceCreamIslandQuest",lv=1,mob="Ice Cream Chef",    npc=Vector3.new(-819.38, 64.93, -10967.28),  mobPos=Vector3.new(-789.94, 209.38, -11009.98) },
-    { min=2150, max=2199, name="IceCreamIslandQuest",lv=2,mob="Ice Cream Commander",npc=Vector3.new(-819.38, 64.93, -10967.28), mobPos=Vector3.new(-789.94, 209.38, -11009.98) },
-    { min=2200, max=2224, name="CakeQuest1",        lv=1, mob="Cookie Crafter",    npc=Vector3.new(-2022.30, 36.93, -12030.98), mobPos=Vector3.new(-2321.71, 36.70, -12216.79) },
-    { min=2225, max=2249, name="CakeQuest1",        lv=2, mob="Cake Guard",        npc=Vector3.new(-2022.30, 36.93, -12030.98), mobPos=Vector3.new(-1418.11, 36.67, -12255.73) },
-    { min=2250, max=2274, name="CakeQuest2",        lv=1, mob="Baking Staff",      npc=Vector3.new(-1928.32, 37.73, -12840.63), mobPos=Vector3.new(-1980.44, 36.67, -12983.84) },
-    { min=2275, max=2299, name="CakeQuest2",        lv=2, mob="Head Baker",        npc=Vector3.new(-1928.32, 37.73, -12840.63), mobPos=Vector3.new(-2251.58, 52.27, -13033.40) },
-    { min=2300, max=2324, name="ChocQuest1",        lv=1, mob="Cocoa Warrior",     npc=Vector3.new(231.75, 23.90, -12200.29),   mobPos=Vector3.new(167.98, 26.23, -12238.87) },
-    { min=2325, max=2349, name="ChocQuest1",        lv=2, mob="Chocolate Bar Battler",npc=Vector3.new(231.75, 23.90, -12200.29),mobPos=Vector3.new(701.31, 25.58, -12708.21) },
-    { min=2350, max=2374, name="ChocQuest2",        lv=1, mob="Sweet Thief",       npc=Vector3.new(151.20, 23.89, -12774.62),   mobPos=Vector3.new(-140.26, 25.58, -12652.31) },
-    { min=2375, max=2399, name="ChocQuest2",        lv=2, mob="Candy Rebel",       npc=Vector3.new(151.20, 23.89, -12774.62),   mobPos=Vector3.new(47.92, 25.58, -13029.24) },
-    { min=2400, max=2424, name="CandyQuest1",       lv=1, mob="Candy Pirate",      npc=Vector3.new(-1149.33, 13.58, -14445.61), mobPos=Vector3.new(-1437.56, 17.15, -14385.69) },
-    { min=2425, max=2449, name="CandyQuest1",       lv=2, mob="Snow Demon",        npc=Vector3.new(-1149.33, 13.58, -14445.61), mobPos=Vector3.new(-916.22, 17.15, -14638.81) },
-    { min=2450, max=2474, name="TikiQuest1",        lv=1, mob="Isle Outlaw",       npc=Vector3.new(-16549.89, 55.69, -179.91),  mobPos=Vector3.new(-16162.82, 11.69, -96.45) },
-    { min=2475, max=2499, name="TikiQuest1",        lv=2, mob="Island Boy",        npc=Vector3.new(-16549.89, 55.69, -179.91),  mobPos=Vector3.new(-16357.31, 20.63, 1005.65) },
-    { min=2500, max=2524, name="TikiQuest2",        lv=1, mob="Sun-kissed Warrior",npc=Vector3.new(-16541.02, 54.77, 1051.46), mobPos=Vector3.new(-16357.31, 20.63, 1005.65) },
-    { min=2525, max=2549, name="TikiQuest2",        lv=2, mob="Isle Champion",     npc=Vector3.new(-16541.02, 54.77, 1051.46),  mobPos=Vector3.new(-16848.94, 21.69, 1041.45) },
-    { min=2550, max=2574, name="TikiQuest3",        lv=1, mob="Serpent Hunter",    npc=Vector3.new(-16665.19, 104.60, 1579.69), mobPos=Vector3.new(-16621.41, 121.41, 1290.69) },
-    { min=2575, max=9999, name="TikiQuest3",        lv=2, mob="Skull Slayer",      npc=Vector3.new(-16665.19, 104.60, 1579.69), mobPos=Vector3.new(-16811.57, 84.63, 1542.24) },
+    { min=1,   max=9,   name="BanditQuest1",   lv=1, mob="Bandit",             npc=Vector3.new(1060.94, 16.46, 1547.78),    mobPos=Vector3.new(1038.55, 41.30, 1576.51) },
+    { min=10,  max=14,  name="JungleQuest",    lv=1, mob="Monkey",             npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1448.14, 50.85, 63.61) },
+    { min=15,  max=29,  name="JungleQuest",    lv=2, mob="Gorilla",            npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1142.65, 40.46, -515.39) },
+    { min=30,  max=39,  name="BuggyQuest1",    lv=1, mob="Pirate",             npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1201.09, 40.63, 3857.60) },
+    { min=40,  max=59,  name="BuggyQuest1",    lv=2, mob="Brute",              npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1387.53, 24.59, 4100.96) },
+    { min=60,  max=74,  name="DesertQuest",    lv=1, mob="Desert Bandit",      npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(985.00, 16.11, 4417.91) },
+    { min=75,  max=89,  name="DesertQuest",    lv=2, mob="Desert Officer",     npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(1547.15, 14.45, 4381.80) },
+    { min=90,  max=99,  name="SnowQuest",      lv=1, mob="Snow Bandit",        npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1356.30, 105.77, -1328.24) },
+    { min=100, max=119, name="SnowQuest",      lv=2, mob="Snowman",            npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1218.80, 138.01, -1488.03) },
+    { min=120, max=149, name="MarineQuest2",   lv=1, mob="Chief Petty Officer",npc=Vector3.new(-5035.50, 28.68, 4324.18),   mobPos=Vector3.new(-4931.16, 65.79, 4121.84) },
+    { min=150, max=174, name="SkyQuest",       lv=1, mob="Sky Bandit",         npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-4955.64, 365.46, -2908.19) },
+    { min=175, max=189, name="SkyQuest",       lv=2, mob="Dark Master",        npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-5148.17, 439.05, -2332.96) },
+    { min=190, max=209, name="PrisonerQuest",  lv=1, mob="Prisoner",           npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(4937.32, 0.33, 649.57) },
+    { min=210, max=249, name="PrisonerQuest",  lv=2, mob="Dangerous Prisoner", npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(5099.66, 0.35, 1055.76) },
+    { min=250, max=274, name="ColosseumQuest", lv=1, mob="Toga Warrior",       npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1872.52, 49.08, -2913.81) },
+    { min=275, max=299, name="ColosseumQuest", lv=2, mob="Gladiator",          npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1521.37, 81.20, -3066.31) },
+    { min=300, max=324, name="MagmaQuest",     lv=1, mob="Military Soldier",   npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5369.00, 61.24, 8556.49) },
+    { min=325, max=374, name="MagmaQuest",     lv=2, mob="Military Spy",       npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5787.00, 75.83, 8651.70) },
+    { min=375, max=399, name="FishmanQuest",   lv=1, mob="Fishman Warrior",    npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(60844.11, 98.46, 1298.40), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
+    { min=400, max=449, name="FishmanQuest",   lv=2, mob="Fishman Commando",   npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(61738.40, 64.21, 1433.84), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
+    { min=450, max=474, name="SkyExp1Quest",   lv=1, mob="God's Guard",        npc=Vector3.new(-4721.86, 845.30, -1953.85), mobPos=Vector3.new(-4628.05, 866.93, -1931.24), entrance=Vector3.new(-4607.82, 872.54, -1667.56) },
+    { min=475, max=524, name="SkyExp1Quest",   lv=2, mob="Shanda",             npc=Vector3.new(-7863.16, 5545.52, -378.42), mobPos=Vector3.new(-7685.15, 5601.08, -441.39), entrance=Vector3.new(-7894.62, 5547.14, -380.29) },
+    { min=525, max=549, name="SkyExp2Quest",   lv=1, mob="Royal Squad",        npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7654.25, 5637.11, -1407.76) },
+    { min=550, max=624, name="SkyExp2Quest",   lv=2, mob="Royal Soldier",      npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7760.41, 5679.91, -1884.81) },
+    { min=625, max=649, name="FountainQuest",  lv=1, mob="Galley Pirate",      npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5557.17, 152.33, 3998.78) },
+    { min=650, max=699, name="FountainQuest",  lv=2, mob="Galley Captain",     npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5677.68, 92.79, 4966.63) },
 }
 
 table.sort(Quests, function(a, b) return a.min < b.min end)
@@ -132,167 +143,130 @@ table.sort(Quests, function(a, b) return a.min < b.min end)
 -- ============================================================
 -- STATE
 -- ============================================================
-local _running       = false
-local _thread        = nil
-local _lastAttack    = 0
-local _lastHaki      = 0
-local _lastTpTime    = 0
-local _lastQuestTry  = 0
-local _lastQuestName = nil
-local _lastLevel     = 0
-local _failCount     = 0
-local _stuckCount    = 0
-local _lastPos       = nil
-local _lastDebugLog  = 0
-
--- ============================================================
--- LOGGING
--- ============================================================
-local function log(msg)
-    if Config.Verbose then
-        print("[AUTOFARM] " .. tostring(msg))
-    end
-end
-
-local function debugLog(msg)
-    if Config.DebugQuest then
-        print("[AUTOFARM-DBG] " .. tostring(msg))
-    end
-end
+local _running = false
+local _thread = nil
+local _lastAttack = 0
+local _lastHaki = 0
+local _lastTp = 0
+local _lastQuestTry = 0
+local _lastLevel = 0
+local _fails = 0
+local _stuck = 0
+local _lastPos = nil
+local _lastDbg = 0
 
 -- ============================================================
 -- HELPERS
 -- ============================================================
 local function getChar()
-    local char = LP.Character
-    if not char then return nil, nil, nil end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum or hum.Health <= 0 then return nil, nil, nil end
-    return char, hum, hrp
+    local c = LP.Character
+    if not c then return nil, nil, nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if not h or not r or h.Health <= 0 then return nil, nil, nil end
+    return c, h, r
 end
 
 local function getLevel()
-    local ok, lv = pcall(function()
-        return LP.Data.Level.Value
-    end)
+    local ok, lv = pcall(function() return LP.Data.Level.Value end)
     if ok and type(lv) == "number" then return lv end
     return nil
 end
 
 local function getQuestForLevel(lv)
     for _, q in ipairs(Quests) do
-        if lv >= q.min and lv <= q.max then
-            return q
-        end
+        if lv >= q.min and lv <= q.max then return q end
     end
     return nil
 end
 
-local function getCurrentQuestName()
-    local ok1, res1 = pcall(function()
-        local data = LP:FindFirstChild("Data")
-        if not data then return nil end
-        local q = data:FindFirstChild("Quest")
+-- Đọc quest hiện tại — nhiều method
+local function getCurrentQuest()
+    -- Method 1: Data.Quest (StringValue)
+    local ok1, r1 = pcall(function()
+        local d = LP:FindFirstChild("Data")
+        if not d then return nil end
+        local q = d:FindFirstChild("Quest")
         if not q then return nil end
-        if q:IsA("StringValue") then
-            if q.Value ~= "" then return q.Value end
-        elseif q:IsA("ObjectValue") then
-            if q.Value then return q.Value.Name end
-        end
+        if q:IsA("StringValue") then return q.Value ~= "" and q.Value or nil end
+        if q:IsA("ObjectValue") then return q.Value and q.Value.Name or nil end
         return nil
     end)
-    if ok1 and res1 then return res1 end
+    if ok1 and r1 then return r1 end
+
+    -- Method 2: PlayerGui.Main.Quest.Visible (chỉ biết có đang có quest)
     return nil
 end
 
-local function parseQuestString(s)
-    if not s or s == "" then return nil end
-    local name, lv = s:match("^([^:]+):?(%d*)$")
-    if name then
-        return { name = name, level = tonumber(lv) or 1 }
-    end
-    return { name = s, level = 1 }
-end
-
--- FIX: trả về kết quả thực, KHÔNG phải chỉ pcall success
 local function hasQuestGui()
-    local success, result = pcall(function()
+    local ok, r = pcall(function()
         local pg = LP:FindFirstChild("PlayerGui")
         if not pg then return false end
-        local main = pg:FindFirstChild("Main")
-        if not main then return false end
-        local quest = main:FindFirstChild("Quest")
-        if not quest then return false end
-        return quest.Visible == true
+        local m = pg:FindFirstChild("Main")
+        if not m then return false end
+        local q = m:FindFirstChild("Quest")
+        if not q then return false end
+        return q.Visible == true
     end)
-    return success and result == true
+    return ok and r == true
 end
 
-local function goToPosition(targetPos, entrancePos)
-    local char, hum, hrp = getChar()
-    if not char or not hrp then return false end
-
-    if entrancePos then
-        local dist = (hrp.Position - targetPos).Magnitude
-        if dist > 3000 then
-            pcall(function()
-                CommF:InvokeServer("requestEntrance", entrancePos)
-            end)
+local function tpTo(pos, entrance)
+    local c, h, r = getChar()
+    if not c or not r then return false end
+    if entrance then
+        local d = (r.Position - pos).Magnitude
+        if d > 3000 then
+            pcall(function() CommF:InvokeServer("requestEntrance", entrance) end)
             task.wait(1)
             return true
         end
     end
-
-    local ok = pcall(function()
-        char:PivotTo(CFrame.new(targetPos))
-    end)
-    return ok
+    return pcall(function() c:PivotTo(CFrame.new(pos)) end)
 end
 
-local function resolveWeapon(char)
+local function equipWeapon(char, hum)
     local eq = char:FindFirstChildOfClass("Tool")
     if eq then return eq end
-    if Config.AutoEquip then
-        local bp = LP:FindFirstChild("Backpack")
-        if bp then return bp:FindFirstChildOfClass("Tool") end
+    local bp = LP:FindFirstChild("Backpack")
+    if bp then
+        local tool = bp:FindFirstChildOfClass("Tool")
+        if tool then
+            pcall(function() hum:EquipTool(tool) end)
+            return tool
+        end
     end
     return nil
 end
 
-local function prepareCombat(char, hum)
-    local weapon = resolveWeapon(char)
-    if weapon and weapon.Parent ~= char then
-        pcall(function() hum:EquipTool(weapon) end)
-    end
-    if Config.AutoHaki then
-        local now = os.clock()
-        if not char:FindFirstChild("HasBuso") and (now - _lastHaki >= 2) then
-            _lastHaki = now
-            pcall(function() CommF:InvokeServer("Buso") end)
-        end
+local function doHaki(char)
+    if not Config.AutoHaki then return end
+    local now = os.clock()
+    if not char:FindFirstChild("HasBuso") and (now - _lastHaki >= 2) then
+        _lastHaki = now
+        pcall(function() CommF:InvokeServer("Buso") end)
     end
 end
 
-local function attackTargetMob(targetMobName, originPos, radius)
-    local hitTargets = {}
+local function attackMob(targetName, originPos)
+    local targets = {}
     local anchor = nil
-    local enemies = Workspace:FindFirstChild("Enemies")
+    local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return 0 end
 
     for _, mob in ipairs(enemies:GetChildren()) do
-        if mob.Name == targetMobName then
-            local mhrp = mob:FindFirstChild("HumanoidRootPart")
-            local mhum = mob:FindFirstChildOfClass("Humanoid")
-            if mhrp and mhum and mhum.Health > 0 then
-                if (mhrp.Position - originPos).Magnitude <= radius then
+        if mob.Name == targetName then
+            local mr = mob:FindFirstChild("HumanoidRootPart")
+            local mh = mob:FindFirstChildOfClass("Humanoid")
+            if mr and mh and mh.Health > 0 then
+                if (mr.Position - originPos).Magnitude <= Config.Radius then
                     if not anchor then
-                        anchor = mob:FindFirstChild("Head") or mhrp
+                        anchor = mob:FindFirstChild("Head") or mr
                     end
-                    for _, part in ipairs(mob:GetChildren()) do
-                        if part:IsA("BasePart") then
-                            table.insert(hitTargets, { mob, part })
-                            if #hitTargets >= 24 then break end
+                    for _, p in ipairs(mob:GetChildren()) do
+                        if p:IsA("BasePart") then
+                            table.insert(targets, { mob, p })
+                            if #targets >= 24 then break end
                         end
                     end
                 end
@@ -300,141 +274,136 @@ local function attackTargetMob(targetMobName, originPos, radius)
         end
     end
 
-    if #hitTargets == 0 or not anchor then return 0 end
-
+    if #targets == 0 or not anchor then return 0 end
     RE_Attack:FireServer(1e-9)
     local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(os.clock() * 1000))
-    RE_Hit:FireServer(anchor, hitTargets, {}, tag)
-    return #hitTargets
+    RE_Hit:FireServer(anchor, targets, {}, tag)
+    return #targets
 end
 
 -- ============================================================
--- MAIN LOOP (không dùng `continue` — dùng if/else nesting)
+-- MAIN LOOP
 -- ============================================================
 local function mainLoop()
     while _running do
         task.wait(0.1)
 
-        local char, hum, hrp = getChar()
-        if not char or not hrp then
+        local c, h, r = getChar()
+        if not c or not r then
             task.wait(0.5)
         else
             local lv = getLevel()
             if not lv then
-                -- Thử đọc level từ leaderstats nếu Data.Level fail
-                local ok, altLv = pcall(function()
-                    return LP.leaderstats.Level.Value
-                end)
-                lv = ok and altLv or nil
-            end
-
-            if not lv then
                 task.wait(0.5)
             else
                 if lv ~= _lastLevel then
-                    log(string.format("Level: %d", lv))
+                    dlog("Level: " .. lv, true)
                     _lastLevel = lv
                 end
 
                 local q = getQuestForLevel(lv)
                 if not q then
-                    log("Không tìm thấy quest cho level " .. tostring(lv))
+                    dlog("❌ Không có quest cho lv " .. lv)
                     task.wait(1)
                 else
-                    local currentQuestRaw = getCurrentQuestName()
-                    local currentQuest = parseQuestString(currentQuestRaw)
-                    local hasGui = hasQuestGui()
-
-                    -- Debug log mỗi 3s
+                    local curQuest = getCurrentQuest()
+                    local curName = curQuest and curQuest:match("^([^:]+)") or nil
+                    local guiVisible = hasQuestGui()
                     local now = os.clock()
-                    if now - _lastDebugLog > 3 then
-                        _lastDebugLog = now
-                        debugLog(string.format(
-                            "Lv=%d | Quest expect=%s(lv%d) | Current=%s | GUI=%s",
-                            lv, q.name, q.lv,
-                            currentQuestRaw or "nil", tostring(hasGui)
-                        ))
+
+                    -- Debug mỗi 3s
+                    if now - _lastDbg > 3 then
+                        _lastDbg = now
+                        dlog(string.format("lv=%d | expect=%s(L%d) | cur=%s | gui=%s",
+                            lv, q.name, q.lv, curName or "nil", tostring(guiVisible)))
                     end
 
+                    -- Quyết định có cần nhận quest không
                     local needAccept = false
-                    if currentQuest == nil then
-                        if not hasGui then
+                    if curName == nil and not guiVisible then
+                        -- Không có quest
+                        needAccept = true
+                    elseif curName and curName ~= q.name then
+                        -- Đang làm quest khác → cần đổi
+                        needAccept = true
+                    elseif curName == q.name and curQuest then
+                        -- Check level khớp không
+                        local curLv = tonumber(curQuest:match(":(%d+)$"))
+                        if curLv and curLv ~= q.lv then
                             needAccept = true
                         end
-                    elseif currentQuest.name ~= q.name then
-                        needAccept = true
                     end
 
                     if needAccept then
                         if now - _lastQuestTry > 2 then
                             _lastQuestTry = now
-                            log("Nhận quest: " .. q.name .. " (lv " .. q.lv .. ")")
-                            goToPosition(q.npc, q.entrance)
+                            dlog("→ Nhận quest: " .. q.name .. " L" .. q.lv, true)
+                            tpTo(q.npc, q.entrance)
                             task.wait(0.5)
-
                             local ok, err = pcall(function()
                                 CommF:InvokeServer("StartQuest", q.name, q.lv)
                             end)
                             if ok then
-                                _failCount = 0
-                                log("✅ Đã gửi StartQuest")
-                                task.wait(0.3)
-                                -- Verify quest đã nhận
-                                local afterQuest = getCurrentQuestName()
-                                debugLog("Quest sau StartQuest: " .. tostring(afterQuest))
+                                _fails = 0
+                                dlog("✅ Đã gửi StartQuest", true)
+                                task.wait(0.4)
+                                local after = getCurrentQuest()
+                                dlog("Sau StartQuest: " .. tostring(after))
                             else
-                                _failCount = _failCount + 1
-                                log("❌ StartQuest lỗi: " .. tostring(err))
+                                _fails = _fails + 1
+                                dlog("❌ StartQuest lỗi: " .. tostring(err))
                             end
                             task.wait(0.5)
                         end
                     else
-                        local distToMobArea = (hrp.Position - q.mobPos).Magnitude
+                        -- Đang làm quest → farm
+                        local distMob = (r.Position - q.mobPos).Magnitude
 
-                        if distToMobArea > Config.TPThreshold then
-                            if now - _lastTpTime > Config.TPTimeout then
-                                _lastTpTime = now
-                                goToPosition(q.mobPos, q.entrance)
+                        if distMob > Config.TPThreshold then
+                            if now - _lastTp > Config.TPTimeout then
+                                _lastTp = now
+                                tpTo(q.mobPos, q.entrance)
                             end
                         else
-                            if now - _lastAttack >= Config.AttackInterval then
+                            if now - _lastAttack >= Config.Interval then
                                 _lastAttack = now
-                                prepareCombat(char, hum)
-                                local hits = attackTargetMob(q.mob, hrp.Position, Config.AttackRadius)
+                                equipWeapon(c, h)
+                                doHaki(c)
+                                local hits = attackMob(q.mob, r.Position)
                                 if hits > 0 then
-                                    _failCount = 0
+                                    _fails = 0
                                 end
                             end
 
+                            -- Anti stuck
                             if _lastPos then
-                                if (hrp.Position - _lastPos).Magnitude < 2 then
-                                    _stuckCount = _stuckCount + 1
-                                    if _stuckCount > 50 then
-                                        log("⚠ Stuck, TP lại mob area")
-                                        goToPosition(q.mobPos, q.entrance)
-                                        _stuckCount = 0
+                                if (r.Position - _lastPos).Magnitude < 2 then
+                                    _stuck = _stuck + 1
+                                    if _stuck > 50 then
+                                        dlog("⚠ Stuck → TP lại")
+                                        tpTo(q.mobPos, q.entrance)
+                                        _stuck = 0
                                     end
                                 else
-                                    _stuckCount = 0
+                                    _stuck = 0
                                 end
                             end
-                            _lastPos = hrp.Position
+                            _lastPos = r.Position
                         end
 
-                        if not hasGui and currentQuest then
-                            log("Quest xong → CompleteQuest")
-                            goToPosition(q.npc, q.entrance)
+                        -- Quest xong: GUI ẩn → complete
+                        if curName == nil and not guiVisible and now - _lastQuestTry > 3 then
+                            dlog("Quest xong → CompleteQuest", true)
+                            tpTo(q.npc, q.entrance)
                             task.wait(0.5)
-                            pcall(function()
-                                CommF:InvokeServer("CompleteQuest")
-                            end)
-                            task.wait(0.5)
-                            _lastQuestName = nil
+                            pcall(function() CommF:InvokeServer("CompleteQuest") end)
+                            task.wait(1)
+                            _lastQuestTry = os.clock()
                         end
                     end
 
-                    if _failCount >= Config.MaxFails then
-                        log("❌ Quá nhiều lỗi (" .. _failCount .. ") → dừng")
+                    if _fails >= Config.MaxFails then
+                        dlog("❌ Quá nhiều lỗi → dừng", true)
                         _running = false
                         break
                     end
@@ -447,79 +416,75 @@ end
 -- ============================================================
 -- PUBLIC API
 -- ============================================================
-local Module = {}
+local M = {}
 
-function Module.Start(override)
-    if override then
-        for k, v in pairs(override) do
+function M.Start(cfg)
+    if cfg then
+        for k, v in pairs(cfg) do
             if Config[k] ~= nil then Config[k] = v end
         end
     end
-    if _running then return end
+    if _running then return M end
+    if Config.ShowDebug then initDebug() end
 
     _running = true
-    Config.AutoFarm = true
-    _failCount = 0
-    _stuckCount = 0
+    _fails = 0
+    _stuck = 0
     _lastAttack = 0
-    _lastTpTime = 0
+    _lastTp = 0
     _lastQuestTry = 0
-    _lastQuestName = nil
     _lastLevel = 0
-    _lastDebugLog = 0
+    _lastDbg = 0
+    debugLines = {}
 
+    dlog("🚀 Bắt đầu AutoFarm", true)
+    dlog("Level: " .. tostring(getLevel() or "?"))
     _thread = task.spawn(mainLoop)
-    log("🚀 Bắt đầu auto farm")
-    log("Debug: Lv=" .. tostring(getLevel()) .. " | Quest detect method: Data.Quest")
+    return M
 end
 
-function Module.Stop()
+function M.Stop()
     _running = false
-    Config.AutoFarm = false
     if _thread then
         pcall(task.cancel, _thread)
         _thread = nil
     end
-    log("🛑 Đã dừng auto farm")
+    dlog("🛑 Đã dừng", true)
 end
 
-function Module.SetConfig(cfg)
+function M.SetConfig(cfg)
     if not cfg then return end
     for k, v in pairs(cfg) do
         if Config[k] ~= nil then Config[k] = v end
     end
 end
 
-function Module.GetConfig()
-    local copy = {}
-    for k, v in pairs(Config) do copy[k] = v end
-    return copy
+function M.GetConfig()
+    local cp = {}
+    for k, v in pairs(Config) do cp[k] = v end
+    return cp
 end
 
-function Module.IsRunning()
-    return _running
+function M.IsRunning() return _running end
+
+function M.ToggleDebug()
+    Config.ShowDebug = not Config.ShowDebug
+    if debugGui then debugGui.Enabled = Config.ShowDebug end
+    if Config.ShowDebug and not debugGui then initDebug() end
 end
 
-function Module.GetQuests()
-    return Quests
-end
-
--- Debug function: gọi để test manual
-function Module.Debug()
-    print("=== AUTOFARM DEBUG ===")
+function M.Debug()
+    print("=== AF DEBUG ===")
     print("Level:", getLevel())
-    print("CurrentQuest:", getCurrentQuestName())
-    print("hasQuestGui:", hasQuestGui())
+    print("CurrentQuest:", getCurrentQuest())
+    print("GUI visible:", hasQuestGui())
+    print("Running:", _running)
     local lv = getLevel()
     if lv then
         local q = getQuestForLevel(lv)
-        if q then
-            print("Quest expect:", q.name, "lv", q.lv, "mob", q.mob)
-        else
-            print("Quest expect: NONE")
-        end
+        if q then print("Expect:", q.name, "L" .. q.lv, "mob:", q.mob) end
     end
-    print("Running:", _running)
 end
 
-return Module
+_G.AF = M
+return M
