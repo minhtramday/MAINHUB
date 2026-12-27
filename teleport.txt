@@ -1,19 +1,30 @@
 -- ============================================================
--- MAINHUB - TELEPORT (SEA 1)
+-- MAINHUB - FEATURE: TELEPORT (SEA 1)
 -- File: teleport.txt
--- Version: 2.0.0
+-- Version: 1.0.0
 --
--- API:
---   TP.To("sa mạc")            -- có dấu
---   TP.To("dao sa mac")        -- không dấu vẫn khớp
---   TP.To("sa")                -- partial match
---   TP.To("đảo trời 2")        -- khớp chính xác
---   TP.ToCoord(x, y, z)        -- toạ độ thủ công
---   TP.GetList()               -- copy { name = Vector3 }
---   TP.GetListText()           -- text để show
---   TP.GetCurrentPos()         -- { x, y, z }
---   TP.AddCoord(name, x, y, z) -- thêm đảo mới
---   TP.RemoveCoord(name)       -- xoá đảo
+-- LOAD:
+--   local TP = loadstring(game:HttpGet("RAW_URL"))()
+--
+-- MENU GỌI:
+--   TP.To("đảo sa mạc")      -- dịch chuyển theo tên
+--   TP.To("dao sa mac")      -- không dấu vẫn khớp
+--   TP.To("sa")              -- partial match
+--   TP.ToCoord(x, y, z)      -- toạ độ thủ công
+--
+--   TP.SavePos()             -- lưu vị trí hiện tại
+--   TP.ToSaved()             -- quay về vị trí đã lưu
+--   TP.ClearSaved()          -- xoá vị trí lưu
+--
+--   TP.GetCurrentPos()       -- { x, y, z }
+--   TP.GetSavedPos()         -- { x, y, z } hoặc nil
+--   TP.GetList()             -- { [name] = Vector3, ... }
+--   TP.GetListText()         -- string để show
+--   TP.AddCoord(name, x, y, z)
+--   TP.RemoveCoord(name)
+--
+-- LƯU Ý: File này KHÔNG tự chạy gì cả.
+--        Phải gọi API từ menu mới hoạt động.
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -42,6 +53,11 @@ local Islands = {
     ["đảo trời 2"]           = Vector3.new(-6024, 5469, 2196),
     ["đảo trời 3"]           = Vector3.new(-7148, 5593, 512),
 }
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local _savedPos = nil
 
 -- ============================================================
 -- BỎ DẤU TIẾNG VIỆT (để tìm kiếm dễ)
@@ -84,10 +100,8 @@ local function normalize(s)
 end
 
 -- ============================================================
--- MODULE
+-- HELPERS
 -- ============================================================
-local Module = {}
-
 local function getCharAndHRP()
     local char = LP.Character
     if not char then return nil, nil end
@@ -98,12 +112,11 @@ local function getCharAndHRP()
     return char, hrp
 end
 
-function Module.ToCoord(x, y, z)
+local function doPivot(pos)
     local char, hrp = getCharAndHRP()
     if not char or not hrp then
         return false, "Nhân vật không tồn tại hoặc đã chết"
     end
-    local pos = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
     local ok, err = pcall(function()
         char:PivotTo(CFrame.new(pos))
     end)
@@ -113,6 +126,18 @@ function Module.ToCoord(x, y, z)
     return true, string.format("Đã đến (%.0f, %.0f, %.0f)", pos.X, pos.Y, pos.Z)
 end
 
+-- ============================================================
+-- PUBLIC API
+-- ============================================================
+local Module = {}
+
+-- Teleport đến toạ độ bất kỳ
+function Module.ToCoord(x, y, z)
+    local pos = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    return doPivot(pos)
+end
+
+-- Teleport theo tên đảo (có dấu / không dấu / partial đều được)
 function Module.To(name)
     if not name or name == "" then
         return false, "Tên đảo trống"
@@ -122,29 +147,29 @@ function Module.To(name)
         return false, "Tên đảo không hợp lệ"
     end
 
-    -- 1. Khớp chính xác
+    -- 1. Exact
     for islandName, coord in pairs(Islands) do
         if normalize(islandName) == search then
-            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            local ok, msg = doPivot(coord)
             if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
             return false, msg
         end
     end
 
-    -- 2. Bắt đầu bằng (starts with)
+    -- 2. Starts with
     for islandName, coord in pairs(Islands) do
         local norm = normalize(islandName)
         if string.sub(norm, 1, #search) == search then
-            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            local ok, msg = doPivot(coord)
             if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
             return false, msg
         end
     end
 
-    -- 3. Chứa (contains)
+    -- 3. Contains
     for islandName, coord in pairs(Islands) do
         if string.find(normalize(islandName), search, 1, true) then
-            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            local ok, msg = doPivot(coord)
             if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
             return false, msg
         end
@@ -153,6 +178,31 @@ function Module.To(name)
     return false, "Không tìm thấy đảo: " .. name
 end
 
+-- Lưu vị trí hiện tại
+function Module.SavePos()
+    local _, hrp = getCharAndHRP()
+    if not hrp then
+        return false, "Không lấy được vị trí"
+    end
+    _savedPos = hrp.Position
+    return true, string.format("Đã lưu (%d, %d, %d)",
+        math.floor(_savedPos.X), math.floor(_savedPos.Y), math.floor(_savedPos.Z))
+end
+
+-- Quay về vị trí đã lưu
+function Module.ToSaved()
+    if not _savedPos then
+        return false, "Chưa lưu vị trí nào"
+    end
+    return doPivot(_savedPos)
+end
+
+-- Xoá vị trí đã lưu
+function Module.ClearSaved()
+    _savedPos = nil
+end
+
+-- Lấy vị trí hiện tại
 function Module.GetCurrentPos()
     local _, hrp = getCharAndHRP()
     if not hrp then return nil end
@@ -160,15 +210,23 @@ function Module.GetCurrentPos()
     return { x = p.X, y = p.Y, z = p.Z }
 end
 
+-- Lấy vị trí đã lưu
+function Module.GetSavedPos()
+    if not _savedPos then return nil end
+    return { x = _savedPos.X, y = _savedPos.Y, z = _savedPos.Z }
+end
+
+-- Danh sách đảo (copy)
 function Module.GetList()
     local copy = {}
     for k, v in pairs(Islands) do copy[k] = v end
     return copy
 end
 
+-- Danh sách dạng text (để show F9 hoặc UI)
 function Module.GetListText()
     local names = {}
-    for name, _ in pairs(Islands) do
+    for name in pairs(Islands) do
         table.insert(names, name)
     end
     table.sort(names)
@@ -181,12 +239,14 @@ function Module.GetListText()
     return table.concat(lines, "\n")
 end
 
+-- Thêm đảo mới
 function Module.AddCoord(name, x, y, z)
     if not name or name == "" then return false end
     Islands[name] = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
     return true
 end
 
+-- Xoá đảo
 function Module.RemoveCoord(name)
     local search = normalize(name)
     for k in pairs(Islands) do
@@ -197,5 +257,8 @@ function Module.RemoveCoord(name)
     end
     return false
 end
+
+-- Truy cập bảng data trực tiếp (đọc)
+Module.Islands = Islands
 
 return Module
