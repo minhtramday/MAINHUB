@@ -1,25 +1,23 @@
 -- ============================================================
--- MAINHUB - FEATURE: TELEPORT (BAY TỪ TỪ)
+-- MAINHUB - FEATURE: TELEPORT (BAY TỪ TỪ THEO TOGGLE)
 -- File: teleport.txt
--- Version: 1.2.0
+-- Version: 1.3.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
-local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local LP = Players.LocalPlayer
-local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    FlySpeed      = 120,
-    ArriveDist    = 15,
-    Noclip        = true,
-    ShowDebug     = false,
+    FlySpeed   = 120,
+    ArriveDist = 15,
+    Noclip     = true,
 }
 
+local _selectedIsland = nil
 local _running = false
 local _flyBV = nil
 local _flyConn = nil
@@ -27,9 +25,6 @@ local _noclipConn = nil
 local _currentTargetPos = nil
 local _savedPos = nil
 
--- ============================================================
--- DATA ĐẢO SEA 1
--- ============================================================
 local Islands = {
     ["đấu trường la mã"]     = Vector3.new(-1330, 12, -2842),
     ["rừng"]                 = Vector3.new(-1496, 65, 10),
@@ -49,233 +44,145 @@ local Islands = {
     ["đảo trời 3"]           = Vector3.new(-7148, 5593, 512),
 }
 
-local NORMALIZE_MAP = {
-    ["á"]="a",["à"]="a",["ả"]="a",["ã"]="a",["ạ"]="a",
-    ["ă"]="a",["ắ"]="a",["ằ"]="a",["ẳ"]="a",["ẵ"]="a",["ặ"]="a",
-    ["â"]="a",["ấ"]="a",["ầ"]="a",["ẩ"]="a",["ẫ"]="a",["ậ"]="a",
-    ["é"]="e",["è"]="e",["ẻ"]="e",["ẽ"]="e",["ẹ"]="e",
-    ["ê"]="e",["ế"]="e",["ề"]="e",["ể"]="e",["ễ"]="e",["ệ"]="e",
-    ["í"]="i",["ì"]="i",["ỉ"]="i",["ĩ"]="i",["ị"]="i",
-    ["ó"]="o",["ò"]="o",["ỏ"]="o",["õ"]="o",["ọ"]="o",
-    ["ô"]="o",["ố"]="o",["ồ"]="o",["ổ"]="o",["ỗ"]="o",["ộ"]="o",
-    ["ơ"]="o",["ớ"]="o",["ờ"]="o",["ở"]="o",["ỡ"]="o",["ợ"]="o",
-    ["ú"]="u",["ù"]="u",["ủ"]="u",["ũ"]="u",["ụ"]="u",
-    ["ư"]="u",["ứ"]="u",["ừ"]="u",["ử"]="u",["ữ"]="u",["ự"]="u",
-    ["ý"]="y",["ỳ"]="y",["ỷ"]="y",["ỹ"]="y",["ỵ"]="y",
-    ["đ"]="d",
-    ["Á"]="a",["À"]="a",["Ả"]="a",["Ã"]="a",["Ạ"]="a",
-    ["Ă"]="a",["Ắ"]="a",["Ằ"]="a",["Ẳ"]="a",["Ẵ"]="a",["Ặ"]="a",
-    ["Â"]="a",["Ấ"]="a",["Ầ"]="a",["Ẩ"]="a",["Ẫ"]="a",["Ậ"]="a",
-    ["É"]="e",["È"]="e",["Ẻ"]="e",["Ẽ"]="e",["Ẹ"]="e",
-    ["Ê"]="e",["Ế"]="e",["Ề"]="e",["Ể"]="e",["Ễ"]="e",["Ệ"]="e",
-    ["Í"]="i",["Ì"]="i",["Ỉ"]="i",["Ĩ"]="i",["Ị"]="i",
-    ["Ó"]="o",["Ò"]="o",["Ỏ"]="o",["Õ"]="o",["Ọ"]="o",
-    ["Ô"]="o",["Ố"]="o",["Ồ"]="o",["Ổ"]="o",["Ỗ"]="o",["Ộ"]="o",
-    ["Ơ"]="o",["Ớ"]="o",["Ờ"]="o",["Ở"]="o",["Ỡ"]="o",["Ợ"]="o",
-    ["Ú"]="u",["Ù"]="u",["Ủ"]="u",["Ũ"]="u",["Ụ"]="u",
-    ["Ư"]="u",["Ứ"]="u",["Ừ"]="u",["Ử"]="u",["Ữ"]="u",["Ự"]="u",
-    ["Ý"]="y",["Ỳ"]="y",["Ỷ"]="y",["Ỹ"]="y",["Ỵ"]="y",
-    ["Đ"]="d",
-}
-
-local function normalize(s)
-    if not s then return "" end
-    for k, v in pairs(NORMALIZE_MAP) do
-        s = s:gsub(k, v)
-    end
-    return string.lower(s)
-end
-
 local function getCharAndHRP()
     local char = LP.Character
-    if not char then return nil, nil end
+    if not char then return nil, nil, nil end
     local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return nil, nil end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return nil, nil end
-    return char, hrp
+    if not hrp or not hum or hum.Health <= 0 then return nil, nil, nil end
+    return char, hrp, hum
 end
 
--- ============================================================
--- FLY (thay vì PivotTo)
--- ============================================================
 local function stopFly()
+    _running = false
     _currentTargetPos = nil
     if _flyConn then pcall(function() _flyConn:Disconnect() end); _flyConn = nil end
     if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
     if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
-    local c, h = getCharAndHRP()
-    if c then
-        for _, p in ipairs(c:GetDescendants()) do
+
+    local char, hrp, hum = getCharAndHRP()
+    if char then
+        for _, p in ipairs(char:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = true end
         end
     end
-    if h then
+    if hum then
         pcall(function()
-            h.PlatformStand = false
-            h.WalkSpeed = 16
-            h.JumpPower = 50
+            hum.PlatformStand = false
+            hum.WalkSpeed = 16
+            hum.JumpPower = 50
         end)
     end
 end
 
-local function startFly(targetPos)
-    local char, hrp = getCharAndHRP()
-    if not char or not hrp then return false, "Nhân vật đã chết" end
+local function startFlyTo(targetPos)
+    stopFly()
+    local char, hrp, hum = getCharAndHRP()
+    if not char or not hrp or not hum then return false end
 
-    -- Nếu xa hơn 3000 studs và có entrance
-    if Config.ShowDebug then
-        print("[TP] Bắt đầu bay từ từ tới:", targetPos)
-    end
-
-    _currentTargetPos = targetPos
     _running = true
+    _currentTargetPos = targetPos
 
-    -- Noclip
     if Config.Noclip then
         for _, p in ipairs(char:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
-        if not _noclipConn then
-            _noclipConn = RunService.Stepped:Connect(function()
-                local cc = LP.Character
-                if not cc then return end
-                for _, p in ipairs(cc:GetDescendants()) do
-                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
-                end
-            end)
-        end
-    end
-
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.PlatformStand = true
-        hum.WalkSpeed = 0
-        hum.JumpPower = 0
-    end
-
-    if not _flyBV or _flyBV.Parent ~= hrp then
-        if _flyBV then _flyBV:Destroy() end
-        _flyBV = Instance.new("BodyVelocity")
-        _flyBV.Name = "MAINHUB_TeleFly"
-        _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-        _flyBV.P = 100000
-        _flyBV.Velocity = Vector3.zero
-        _flyBV.Parent = hrp
-    end
-
-    if not _flyConn then
-        _flyConn = RunService.Heartbeat:Connect(function()
-            if not _currentTargetPos then return end
-            local c2, r2 = getCharAndHRP()
-            if not c2 or not r2 then return end
-            local delta = _currentTargetPos - r2.Position
-            local dist = delta.Magnitude
-            if dist < Config.ArriveDist then
-                if _flyBV then _flyBV.Velocity = Vector3.zero end
-                stopFly()
-                return
+        _noclipConn = RunService.Stepped:Connect(function()
+            if not _running then return end
+            local c = LP.Character
+            if not c then return end
+            for _, p in ipairs(c:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
             end
-            local speed = Config.FlySpeed
-            if dist < 60 then speed = math.max(25, dist * 2.5) end
-            _flyBV.Velocity = delta.Unit * speed
         end)
     end
 
-    return true, "Đang bay..."
-end
+    hum.PlatformStand = true
+    hum.WalkSpeed = 0
+    hum.JumpPower = 0
 
--- ============================================================
--- API
--- ============================================================
-local Module = {}
+    _flyBV = Instance.new("BodyVelocity")
+    _flyBV.Name = "MAINHUB_TpFly"
+    _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    _flyBV.P = 100000
+    _flyBV.Velocity = Vector3.zero
+    _flyBV.Parent = hrp
 
-function Module.ToCoord(x, y, z)
-    local pos = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
-    local ok, msg = startFly(pos)
-    return ok, msg
-end
+    _flyConn = RunService.Heartbeat:Connect(function()
+        if not _running or not _currentTargetPos then return end
+        local c2, r2 = getCharAndHRP()
+        if not c2 or not r2 then stopFly(); return end
 
-function Module.To(name)
-    if not name or name == "" then
-        return false, "Tên đảo trống"
-    end
-    local search = normalize(name)
-    if search == "" then
-        return false, "Tên đảo không hợp lệ"
-    end
+        local delta = _currentTargetPos - r2.Position
+        local dist = delta.Magnitude
 
-    for islandName, coord in pairs(Islands) do
-        if normalize(islandName) == search then
-            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
-            if ok then return true, "Đang bay tới: " .. islandName end
-            return false, msg
+        if dist <= Config.ArriveDist then
+            stopFly()
+            if Module._onArrive then pcall(Module._onArrive) end
+            return
         end
-    end
 
-    for islandName, coord in pairs(Islands) do
-        if string.find(normalize(islandName), search, 1, true) then
-            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
-            if ok then return true, "Đang bay tới: " .. islandName end
-            return false, msg
-        end
-    end
+        local speed = Config.FlySpeed
+        if dist < 60 then speed = math.max(25, dist * 2.5) end
+        _flyBV.Velocity = delta.Unit * speed
+    end)
 
-    return false, "Không tìm thấy đảo: " .. name
-end
-
-function Module.SavePos()
-    local _, hrp = getCharAndHRP()
-    if not hrp then return false, "Không lấy được vị trí" end
-    _savedPos = hrp.Position
-    return true, string.format("Đã lưu (%d, %d, %d)",
-        math.floor(_savedPos.X), math.floor(_savedPos.Y), math.floor(_savedPos.Z))
-end
-
-function Module.ToSaved()
-    if not _savedPos then return false, "Chưa lưu vị trí nào" end
-    return Module.ToCoord(_savedPos.X, _savedPos.Y, _savedPos.Z)
-end
-
-function Module.ClearSaved() _savedPos = nil end
-function Module.GetCurrentPos()
-    local _, hrp = getCharAndHRP()
-    if not hrp then return nil end
-    local p = hrp.Position
-    return { x = p.X, y = p.Y, z = p.Z }
-end
-function Module.GetSavedPos()
-    if not _savedPos then return nil end
-    return { x = _savedPos.X, y = _savedPos.Y, z = _savedPos.Z }
-end
-function Module.GetList()
-    local copy = {}
-    for k, v in pairs(Islands) do copy[k] = v end
-    return copy
-end
-function Module.AddCoord(name, x, y, z)
-    if not name or name == "" then return false end
-    Islands[name] = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
     return true
 end
-function Module.RemoveCoord(name)
-    local search = normalize(name)
-    for k in pairs(Islands) do
-        if normalize(k) == search then
-            Islands[k] = nil
-            return true
-        end
-    end
-    return false
+
+local Module = {}
+Module._onArrive = nil
+
+function Module.SetIsland(name)
+    _selectedIsland = name
+    return Islands[name] ~= nil
 end
-function Module.Stop() stopFly() end
+
+function Module.Start()
+    if not _selectedIsland or not Islands[_selectedIsland] then
+        return false, "Chưa chọn đảo hợp lệ"
+    end
+    if _running then return true, "Đang bay rồi" end
+    local ok = startFlyTo(Islands[_selectedIsland])
+    if ok then
+        return true, "Bắt đầu bay tới: " .. _selectedIsland
+    end
+    return false, "Lỗi khi bắt đầu bay"
+end
+
+function Module.Stop()
+    if _running then
+        stopFly()
+        return true, "Đã dừng bay"
+    end
+    return false, "Không có chuyến bay nào"
+end
+
+function Module.IsRunning() return _running end
+function Module.GetSelected() return _selectedIsland end
+
 function Module.SetConfig(cfg)
     if not cfg then return end
     for k, v in pairs(Config) do
-        if cfg[k] ~= nil then Config[k] = cfg[k] end
+        if cfg[k] ~= nil then Config[k] = v end
     end
 end
-function Module.IsFlying() return _currentTargetPos ~= nil end
-Module.Islands = Islands
 
+function Module.GetConfig()
+    local c = {}
+    for k, v in pairs(Config) do c[k] = v end
+    return c
+end
+
+function Module.GetList()
+    local c = {}
+    for k, v in pairs(Islands) do c[k] = v end
+    return c
+end
+
+function Module.ToCoord(x, y, z)
+    return startFlyTo(Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)) and true or false
+end
+
+_G.TELEPORT = Module
 return Module
