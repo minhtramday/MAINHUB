@@ -1,81 +1,50 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
 -- File: attack.txt
--- Version: 1.1.0
---
--- MENU CHỈ CẦN 1 NÚT:
---   local AttackNear = loadstring(game:HttpGet("RAW_URL"))()
---   AddToggle("Auto Đánh Xa", function(state)
---       if state then AttackNear.Start() else AttackNear.Stop() end
---   end)
---
--- Khi bật: cầm vũ khí gì cũng đánh quái trong tầm (Melee/Sword/Gun đều được).
--- Khi tắt: dừng hoàn toàn.
---
--- API THÊM (optional):
---   AttackNear.SetConfig({ Radius = 150 })   -- đổi tầm đánh
---   AttackNear.SetConfig({ Interval = 0.06 }) -- đổi tốc độ
---   AttackNear.IsRunning()                    -- kiểm tra trạng thái
+-- Version: 1.1.0 (đánh mọi quái trong tầm, không filter)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace         = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local WS = game:GetService("Workspace")
 
 local LP = Players.LocalPlayer
-local Net       = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+local Net = RS:WaitForChild("Modules"):WaitForChild("Net")
 local RE_Attack = Net:WaitForChild("RE/RegisterAttack")
-local RE_Hit    = Net:WaitForChild("RE/RegisterHit")
-local CommF     = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+local RE_Hit = Net:WaitForChild("RE/RegisterHit")
+local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
--- ============================================================
--- CONFIG MẶC ĐỊNH
--- ============================================================
 local Config = {
-    AutoAttackNear = false,   -- luôn false khi load, Start() mới bật
-    Radius         = 80,      -- tầm đánh
-    Interval       = 0.08,    -- tốc độ (giây)
-    WeaponType     = "",      -- "" = CẦM GÌ ĐÁNH NẤY (không quan tâm loại)
-    AutoEquip      = true,    -- nếu không cầm gì → tự cầm 1 tool bất kỳ
-    AutoHaki       = true,    -- tự bật Buso
+    AutoAttackNear = false,
+    Radius = 80,
+    Interval = 0.08,
+    WeaponType = "",
+    AutoEquip = true,
+    AutoHaki = true,
 }
 
--- ============================================================
--- STATE
--- ============================================================
-local _running     = false
-local _loopThread  = nil
-local _isAttacking = false
-local _lastAttack  = 0
-local _lastHaki    = 0
+local _running = false
+local _loopThread = nil
+local _lastAttack = 0
+local _lastHaki = 0
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function getAliveCharacter()
     local char = LP.Character
     if not char then return nil, nil, nil end
     local hum = char:FindFirstChildOfClass("Humanoid")
     local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hum or not hrp or hum.Health <= 0 then
-        return nil, nil, nil
-    end
+    if not hum or not hrp or hum.Health <= 0 then return nil, nil, nil end
     return char, hum, hrp
 end
 
--- Trả về tool đang cầm. Nếu không cầm gì + AutoEquip = bật → lấy 1 tool bất kỳ trong backpack.
 local function resolveWeapon(char)
     local eq = char:FindFirstChildOfClass("Tool")
-    if eq then
-        return eq  -- đang cầm gì thì dùng cái đó, không check loại
-    end
+    if eq then return eq end
     if Config.AutoEquip then
         local bp = LP:FindFirstChild("Backpack")
-        if bp then
-            return bp:FindFirstChildOfClass("Tool")
-        end
+        if bp then return bp:FindFirstChildOfClass("Tool") end
     end
     return nil
 end
@@ -97,7 +66,7 @@ end
 local function collectNearTargets(origin, radius, maxParts)
     local hitTargets = {}
     local anchor = nil
-    local enemies = Workspace:FindFirstChild("Enemies")
+    local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return hitTargets, anchor end
 
     for _, mob in ipairs(enemies:GetChildren()) do
@@ -122,15 +91,12 @@ local function collectNearTargets(origin, radius, maxParts)
 end
 
 local function stepAttackNear()
-    if _isAttacking then return end
     local now = os.clock()
     local interval = math.clamp(tonumber(Config.Interval) or 0.08, 0.04, 1)
     if (now - _lastAttack) + 0.005 < interval then return end
 
     local char, hum, hrp = getAliveCharacter()
     if not char or not hum or not hrp then return end
-
-    _isAttacking = true
     _lastAttack = now
 
     pcall(function()
@@ -142,40 +108,32 @@ local function stepAttackNear()
         local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000))
         RE_Hit:FireServer(anchor, targets, {}, tag)
     end)
-
-    _isAttacking = false
 end
 
--- ============================================================
--- PUBLIC API
--- ============================================================
 local Module = {}
 
--- Bật auto attack (gọi từ toggle ON)
--- Có thể truyền config override: Module.Start({ Radius = 120 })
 function Module.Start(override)
     if override then
         for k, v in pairs(override) do
             if Config[k] ~= nil then Config[k] = v end
         end
     end
-    if _running then return end
-
+    if _running then return Module end
     _running = true
     Config.AutoAttackNear = true
 
     _loopThread = task.spawn(function()
         while _running do
-            local waitDelay = math.clamp(tonumber(Config.Interval) or 0.08, 0.04, 1)
-            task.wait(waitDelay)
+            local delay = math.clamp(tonumber(Config.Interval) or 0.08, 0.04, 1)
+            task.wait(delay)
             if _running and Config.AutoAttackNear then
                 stepAttackNear()
             end
         end
     end)
+    return Module
 end
 
--- Tắt auto attack (gọi từ toggle OFF)
 function Module.Stop()
     _running = false
     Config.AutoAttackNear = false
@@ -185,29 +143,21 @@ function Module.Stop()
     end
 end
 
--- Đổi config khi đang chạy (không cần Stop/Start lại)
 function Module.SetConfig(cfg)
     if not cfg then return end
-    for k, v in pairs(cfg) do
+    for k, v in pairs(Config) do
         if Config[k] ~= nil then Config[k] = v end
     end
 end
 
--- Lấy bản copy config hiện tại
 function Module.GetConfig()
-    local copy = {}
-    for k, v in pairs(Config) do copy[k] = v end
-    return copy
+    local c = {}
+    for k, v in pairs(Config) do c[k] = v end
+    return c
 end
 
--- Trạng thái
-function Module.IsRunning()
-    return _running
-end
+function Module.IsRunning() return _running end
+function Module.AttackOnce() stepAttackNear() end
 
--- Đánh 1 lần (dùng cho nút "Attack Now" nếu muốn)
-function Module.AttackOnce()
-    stepAttackNear()
-end
-
+_G.ATTACKNEAR = Module
 return Module
