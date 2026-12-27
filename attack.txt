@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
 -- File: attack.txt
--- Version: 1.3.0 (ưu tiên mob gần nhất làm anchor, maxParts=64)
+-- Version: 1.4.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -69,7 +69,6 @@ local function collectNearTargets(origin, radius, maxParts)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return hitTargets, anchor end
 
-    -- Gom tất cả mob trong tầm kèm khoảng cách
     local candidates = {}
     for _, mob in ipairs(enemies:GetChildren()) do
         local mhrp = mob:FindFirstChild("HumanoidRootPart")
@@ -82,10 +81,7 @@ local function collectNearTargets(origin, radius, maxParts)
         end
     end
 
-    -- Sắp xếp gần nhất trước để làm anchor và lấy parts
-    table.sort(candidates, function(a, b)
-        return a.dist < b.dist
-    end)
+    table.sort(candidates, function(a, b) return a.dist < b.dist end)
 
     for _, c in ipairs(candidates) do
         if #hitTargets >= maxParts then break end
@@ -115,7 +111,7 @@ local function stepAttackNear()
 
     pcall(function()
         prepareWeaponAndHaki(char, hum)
-        local targets, anchor = collectNearTargets(hrp.Position, tonumber(Config.Radius) or 80, 64)
+        local targets, anchor = collectNearTargets(hrp.Position, tonumber(Config.Radius) or 80, 40)
         if #targets == 0 or not anchor then return end
 
         RE_Attack:FireServer(1e-9)
