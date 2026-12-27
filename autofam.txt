@@ -1,7 +1,8 @@
 -- ============================================================
 -- MAINHUB - AUTO FARM LEVEL
 -- File: autofam.txt
--- Version: 5.0.0 (bay chậm mượt + noclip + lọc đúng tên quái)
+-- Version: 6.0.0
+-- Fix: noclip tức thì, bay mượt không rơi, chỉ đánh đúng quái quest
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -19,9 +20,9 @@ local RE_Attack = Net:WaitForChild("RE/RegisterAttack")
 local RE_Hit = Net:WaitForChild("RE/RegisterHit")
 
 local Config = {
-    AttackRadius = 60,     -- tầm đánh
-    Interval = 0.08,       -- tốc độ đánh
-    FlySpeed = 50,         -- tốc độ bay (chậm, mượt, không bị kéo)
+    AttackRadius = 60,
+    Interval = 0.08,
+    FlySpeed = 45,      -- chậm, mượt, không bị kéo
     MaxFails = 15,
     ShowDebug = false,
 }
@@ -101,36 +102,53 @@ local function dlog(msg, important)
 end
 
 -- ============================================================
--- BẢNG MAP TÊN QUÁI VIỆT <-> ANH (SEA 1)
+-- TÊN QUÁI VIỆT - ANH (SEA 1)
 -- ============================================================
 local VN_MOB_MAP = {
-    ["Bandit"]             = {"Cướp", "Tên cướp"},
-    ["Monkey"]             = {"Khỉ"},
-    ["Gorilla"]            = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
-    ["Pirate"]             = {"Hải tặc", "Cướp biển"},
-    ["Brute"]              = {"Kẻ hung bạo", "Côn đồ"},
-    ["Desert Bandit"]      = {"Cướp sa mạc"},
-    ["Desert Officer"]     = {"Sĩ quan sa mạc"},
-    ["Snow Bandit"]        = {"Cướp tuyết", "Cướp băng"},
-    ["Snowman"]            = {"Người tuyết"},
-    ["Chief Petty Officer"]= {"Hạ sĩ quan", "Sĩ quan hải quân"},
-    ["Sky Bandit"]         = {"Cướp trời", "Cướp trên mây"},
-    ["Dark Master"]        = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
-    ["Prisoner"]           = {"Tù nhân"},
-    ["Dangerous Prisoner"] = {"Tù nhân nguy hiểm"},
-    ["Toga Warrior"]       = {"Chiến binh Toga"},
-    ["Gladiator"]          = {"Đấu sĩ"},
-    ["Military Soldier"]   = {"Lính quân đội", "Binh lính"},
-    ["Military Spy"]       = {"Gián điệp quân đội", "Gián điệp"},
-    ["Fishman Warrior"]    = {"Chiến binh người cá", "Người cá chiến binh"},
-    ["Fishman Commando"]   = {"Đặc công người cá", "Người cá đặc công"},
-    ["God's Guard"]        = {"Vệ binh thần", "Lính gác thần"},
-    ["Shanda"]             = {"Shanda"},
-    ["Royal Squad"]        = {"Đội hoàng gia", "Biệt đội hoàng gia"},
-    ["Royal Soldier"]      = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
-    ["Galley Pirate"]      = {"Hải tặc Galley"},
-    ["Galley Captain"]     = {"Thuyền trưởng Galley"},
+    ["Bandit"]              = {"Cướp", "Tên cướp"},
+    ["Monkey"]              = {"Khỉ"},
+    ["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
+    ["Pirate"]              = {"Hải tặc", "Cướp biển"},
+    ["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
+    ["Desert Bandit"]       = {"Cướp sa mạc"},
+    ["Desert Officer"]      = {"Sĩ quan sa mạc"},
+    ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
+    ["Snowman"]             = {"Người tuyết"},
+    ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
+    ["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây"},
+    ["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
+    ["Prisoner"]            = {"Tù nhân"},
+    ["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm"},
+    ["Toga Warrior"]        = {"Chiến binh Toga"},
+    ["Gladiator"]           = {"Đấu sĩ"},
+    ["Military Soldier"]    = {"Lính quân đội", "Binh lính"},
+    ["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp"},
+    ["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh"},
+    ["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công"},
+    ["God's Guard"]         = {"Vệ binh thần", "Lính gác thần"},
+    ["Shanda"]              = {"Shanda"},
+    ["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia"},
+    ["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
+    ["Galley Pirate"]       = {"Hải tặc Galley"},
+    ["Galley Captain"]      = {"Thuyền trưởng Galley"},
 }
+
+local BOSS_WORDS = {
+    "king", "vua", "lord", "expert", "admiral", "warden", "swan",
+    "thunder god", "wysper", "yeti", "the saw", "bobby", "mob leader",
+    "cyborg", "darkbeard", "cursed captain", "tide keeper", "don swan",
+    "fajita", "jeremy", "diamond", "hydra leader", "kilo admiral",
+    "captain elephant", "beautiful pirate", "cake queen", "longma",
+    "soul reaper", "rip_indra", "stone", "gorilla king", "vua khỉ đột",
+}
+
+local function isBossName(name)
+    local low = string.lower(name)
+    for _, w in ipairs(BOSS_WORDS) do
+        if string.find(low, w, 1, true) then return true end
+    end
+    return false
+end
 
 -- ============================================================
 -- QUEST DATA (SEA 1)
@@ -184,10 +202,14 @@ local _sawProg = false
 local _mobDumpDone = false
 
 -- FLY STATE
-local _isFlying = false
+local _flyActive = false
 local _flyBV = nil
+local _flyGyro = nil
 local _noclipConn = nil
-local _lastFlyLog = 0
+local _flyControllerConn = nil
+local _flyTargetPos = nil
+local _flyHold = false
+local _smoothedTarget = nil
 
 -- ============================================================
 -- HELPERS
@@ -266,7 +288,6 @@ local function getQuestProgress()
     return nil
 end
 
--- Trích tên quái từ dòng nhiệm vụ UI (cả Việt và Anh)
 local function extractMobNameFromText(text)
     if not text then return nil end
     local name = text:match("Đánh bại%s+%d+%s+(.-)%s+%(")
@@ -278,37 +299,39 @@ local function extractMobNameFromText(text)
     return nil
 end
 
--- Tập hợp tất cả tên hợp lệ của quái cần đánh
 local function buildValidNames(q, prog)
-    local list = {}
+    local exact = {}
+    local contains = {}
     local seen = {}
-    local function add(n)
-        if n and n ~= "" then
-            local low = string.lower(n)
-            if not seen[low] then
-                seen[low] = true
-                table.insert(list, low)
-            end
+    local function addExact(n)
+        if not n or n == "" then return end
+        local low = string.lower(n)
+        if not seen[low] then
+            seen[low] = true
+            table.insert(exact, low)
         end
+    end
+    local function addContains(n)
+        if not n or n == "" then return end
+        table.insert(contains, string.lower(n))
     end
 
     if q and q.mob then
-        add(q.mob)
+        addExact(q.mob)
         if VN_MOB_MAP[q.mob] then
-            for _, v in ipairs(VN_MOB_MAP[q.mob]) do add(v) end
+            for _, v in ipairs(VN_MOB_MAP[q.mob]) do addExact(v) end
         end
     end
 
     if prog and prog.text then
         local ex = extractMobNameFromText(prog.text)
         if ex then
-            add(ex)
+            addExact(ex)
             for en, vns in pairs(VN_MOB_MAP) do
                 for _, v in ipairs(vns) do
-                    if string.find(string.lower(v), string.lower(ex), 1, true)
-                       or string.find(string.lower(ex), string.lower(v), 1, true) then
-                        add(en)
-                        for _, v2 in ipairs(vns) do add(v2) end
+                    if string.lower(v) == string.lower(ex) then
+                        addExact(en)
+                        for _, v2 in ipairs(vns) do addExact(v2) end
                         break
                     end
                 end
@@ -316,150 +339,199 @@ local function buildValidNames(q, prog)
         end
     end
 
-    return list
+    for _, v in ipairs(exact) do addContains(v) end
+    return exact, contains
 end
 
-local function isMobMatch(mobName, validList)
-    local low = string.lower(mobName)
-    for _, v in ipairs(validList) do
-        if low == v or string.find(low, v, 1, true) or string.find(v, low, 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function findNearestValidMob(originPos, validList)
+local function findNearestValidMob(originPos, exact, contains)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return nil, math.huge end
-    local bestMob, bestDist = nil, math.huge
-    for _, mob in ipairs(enemies:GetChildren()) do
-        if isMobMatch(mob.Name, validList) then
-            local mr = mob:FindFirstChild("HumanoidRootPart")
-            local mh = mob:FindFirstChildOfClass("Humanoid")
-            if mr and mh and mh.Health > 0 then
-                local d = (mr.Position - originPos).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    bestMob = mob
-                end
-            end
-        end
-    end
-    return bestMob, bestDist
-end
+    local bestExact, bestExactDist = nil, math.huge
+    local bestContains, bestContainsDist = nil, math.huge
 
--- ============================================================
--- FLY SMOOTH + NOCLIP LOOP (KHÔNG GIẬT, XUYÊN TƯỜNG)
--- ============================================================
-local function setNoclip(on)
-    if on then
-        if not _noclipConn then
-            _noclipConn = RunService.Stepped:Connect(function()
-                local c = LP.Character
-                if not c then return end
-                for _, p in ipairs(c:GetDescendants()) do
-                    if p:IsA("BasePart") and p.CanCollide then
-                        p.CanCollide = false
+    for _, mob in ipairs(enemies:GetChildren()) do
+        local mr = mob:FindFirstChild("HumanoidRootPart")
+        local mh = mob:FindFirstChildOfClass("Humanoid")
+        if mr and mh and mh.Health > 0 then
+            local low = string.lower(mob.Name)
+            local d = (mr.Position - originPos).Magnitude
+            local isExact = false
+            for _, v in ipairs(exact) do
+                if low == v then isExact = true; break end
+            end
+            if isExact then
+                if d < bestExactDist then bestExactDist = d; bestExact = mob end
+            elseif not isBossName(mob.Name) then
+                for _, v in ipairs(contains) do
+                    if #v >= 4 and string.find(low, v, 1, true) then
+                        if d < bestContainsDist then bestContainsDist = d; bestContains = mob end
+                        break
                     end
                 end
-            end)
-        end
-    else
-        if _noclipConn then
-            _noclipConn:Disconnect()
-            _noclipConn = nil
-        end
-        local c = LP.Character
-        if c then
-            for _, p in ipairs(c:GetDescendants()) do
-                if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
-                    p.CanCollide = true
-                end
             end
         end
     end
+
+    if bestExact then return bestExact, bestExactDist end
+    return bestContains, bestContainsDist
 end
 
-local function stopFlying()
-    if _flyBV then
-        _flyBV:Destroy()
-        _flyBV = nil
-    end
-    if _isFlying then
-        _isFlying = false
-        setNoclip(false)
-        local c, h = getChar()
-        if h then
-            h.PlatformStand = false
-            h.WalkSpeed = 16
+-- ============================================================
+-- FLY CONTROLLER (mượt + noclip tức thì + treo khi đánh)
+-- ============================================================
+local function forceCleanupFly()
+    _flyActive = false
+    _flyTargetPos = nil
+    _flyHold = false
+    _smoothedTarget = nil
+    if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
+    if _flyGyro then pcall(function() _flyGyro:Destroy() end); _flyGyro = nil end
+    if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
+    local c, h = getChar()
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
         end
     end
+    if h then
+        pcall(function()
+            h.PlatformStand = false
+            h.WalkSpeed = 16
+            h.JumpPower = 50
+        end)
+    end
 end
 
-local function startOrUpdateFly(targetPos)
+local function enableFlyMode()
+    if _flyActive then return end
     local c, h, r = getChar()
-    if not c or not h or not r then return false end
+    if not c or not h or not r then return end
+    _flyActive = true
 
-    if not _isFlying then
-        _isFlying = true
-        setNoclip(true)
-        h.WalkSpeed = 0
-        h.PlatformStand = true
-        _flyBV = Instance.new("BodyVelocity")
-        _flyBV.Name = "MAINHUB_FlyBV"
-        _flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-        _flyBV.P = 10000
-        _flyBV.Velocity = Vector3.zero
-        _flyBV.Parent = r
-    else
-        if not _flyBV or not _flyBV.Parent then
+    -- Noclip NGAY LẬP TỨC
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") then p.CanCollide = false end
+    end
+    if not _noclipConn then
+        _noclipConn = RunService.Stepped:Connect(function()
+            local cc = LP.Character
+            if not cc then return end
+            for _, p in ipairs(cc:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end)
+    end
+
+    h.PlatformStand = true
+    h.WalkSpeed = 0
+    h.JumpPower = 0
+
+    _flyBV = Instance.new("BodyVelocity")
+    _flyBV.Name = "MAINHUB_FlyBV"
+    _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    _flyBV.P = 100000
+    _flyBV.Velocity = Vector3.zero
+    _flyBV.Parent = r
+
+    _flyGyro = Instance.new("BodyGyro")
+    _flyGyro.Name = "MAINHUB_FlyGyro"
+    _flyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    _flyGyro.P = 100000
+    _flyGyro.D = 500
+    _flyGyro.CFrame = CFrame.new(r.Position)
+    _flyGyro.Parent = r
+end
+
+local function disableFlyMode()
+    forceCleanupFly()
+end
+
+local function startFlyController()
+    if _flyControllerConn then return end
+    _flyControllerConn = RunService.Heartbeat:Connect(function(dt)
+        if not _flyActive then return end
+        local c, h, r = getChar()
+        if not c or not r then return end
+
+        if not _flyBV or _flyBV.Parent ~= r then
+            if _flyBV then _flyBV:Destroy() end
             _flyBV = Instance.new("BodyVelocity")
             _flyBV.Name = "MAINHUB_FlyBV"
-            _flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-            _flyBV.P = 10000
+            _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+            _flyBV.P = 100000
             _flyBV.Velocity = Vector3.zero
             _flyBV.Parent = r
         end
-    end
 
-    local dir = targetPos - r.Position
-    if dir.Magnitude > 0.1 then
-        _flyBV.Velocity = dir.Unit * Config.FlySpeed
-    else
-        _flyBV.Velocity = Vector3.zero
-    end
-    return true
+        if _flyHold then
+            _smoothedTarget = nil
+            _flyBV.Velocity = Vector3.zero
+            return
+        end
+
+        local target = _flyTargetPos
+        if not target then
+            _flyBV.Velocity = Vector3.zero
+            return
+        end
+
+        if not _smoothedTarget or (_smoothedTarget - target).Magnitude > 200 then
+            _smoothedTarget = target
+        else
+            _smoothedTarget = _smoothedTarget:Lerp(target, math.clamp(dt * 6, 0, 0.35))
+        end
+
+        local dir = _smoothedTarget - r.Position
+        local dist = dir.Magnitude
+        if dist > 0.5 then
+            local speed = Config.FlySpeed
+            if dist < 20 then speed = math.max(10, dist * 2) end
+            _flyBV.Velocity = dir.Unit * speed
+        else
+            _flyBV.Velocity = Vector3.zero
+        end
+    end)
 end
 
-local function flyToPos(targetPos, entrance)
+local function flyToPos(targetPos, entrance, stopDist)
     local c, h, r = getChar()
     if not c or not r then return false end
 
     if entrance then
         local d = (r.Position - targetPos).Magnitude
         if d > 3000 then
-            stopFlying()
+            disableFlyMode()
             pcall(function() CommF:InvokeServer("requestEntrance", entrance) end)
             task.wait(1.5)
             return true
         end
     end
 
+    stopDist = stopDist or 18
+    enableFlyMode()
+    _flyHold = false
+    _flyTargetPos = targetPos
+    _smoothedTarget = nil
+
     local start = os.clock()
-    while _running and os.clock() - start < 45 do
+    local timeout = 45
+    local ok = false
+    while _running and os.clock() - start < timeout do
         local c2, h2, r2 = getChar()
         if not c2 or not r2 then break end
-        local dist = (targetPos - r2.Position).Magnitude
-        if dist < 15 then
-            stopFlying()
-            return true
+        if (targetPos - r2.Position).Magnitude <= stopDist then
+            ok = true
+            break
         end
-        startOrUpdateFly(targetPos)
         task.wait(0.05)
     end
-    stopFlying()
-    return false
+
+    _flyTargetPos = nil
+    _flyHold = false
+    disableFlyMode()
+    return ok
 end
 
 -- ============================================================
@@ -487,33 +559,58 @@ local function doHaki(char)
     end
 end
 
--- Chỉ đánh đúng tên quái trong validList
-local function attackValidMobs(validList, originPos)
-    local targets = {}
-    local anchor = nil
+local function collectAttackTargets(exact, contains, originPos)
     local enemies = WS:FindFirstChild("Enemies")
-    if not enemies then return 0 end
+    if not enemies then return {} end
+
+    local exactMobs = {}
+    local otherMobs = {}
 
     for _, mob in ipairs(enemies:GetChildren()) do
-        if isMobMatch(mob.Name, validList) then
-            local mr = mob:FindFirstChild("HumanoidRootPart")
-            local mh = mob:FindFirstChildOfClass("Humanoid")
-            if mr and mh and mh.Health > 0 then
-                if (mr.Position - originPos).Magnitude <= Config.AttackRadius then
-                    if not anchor then
-                        anchor = mob:FindFirstChild("Head") or mr
-                    end
-                    for _, p in ipairs(mob:GetChildren()) do
-                        if p:IsA("BasePart") then
-                            table.insert(targets, { mob, p })
-                            if #targets >= 24 then break end
-                        end
+        local mr = mob:FindFirstChild("HumanoidRootPart")
+        local mh = mob:FindFirstChildOfClass("Humanoid")
+        if mr and mh and mh.Health > 0
+           and (mr.Position - originPos).Magnitude <= Config.AttackRadius then
+            local low = string.lower(mob.Name)
+            local isExact = false
+            for _, v in ipairs(exact) do
+                if low == v then isExact = true; break end
+            end
+            if isExact then
+                table.insert(exactMobs, mob)
+            elseif not isBossName(mob.Name) then
+                for _, v in ipairs(contains) do
+                    if #v >= 4 and string.find(low, v, 1, true) then
+                        table.insert(otherMobs, mob)
+                        break
                     end
                 end
             end
         end
     end
 
+    local use = #exactMobs > 0 and exactMobs or otherMobs
+    local targets = {}
+    local anchor = nil
+    for _, mob in ipairs(use) do
+        local mr = mob:FindFirstChild("HumanoidRootPart")
+        if mr then
+            if not anchor then
+                anchor = mob:FindFirstChild("Head") or mr
+            end
+            for _, p in ipairs(mob:GetChildren()) do
+                if p:IsA("BasePart") then
+                    table.insert(targets, { mob, p })
+                    if #targets >= 24 then break end
+                end
+            end
+        end
+    end
+    return targets, anchor
+end
+
+local function attackValidMobs(exact, contains, originPos)
+    local targets, anchor = collectAttackTargets(exact, contains, originPos)
     if #targets == 0 or not anchor then return 0 end
     RE_Attack:FireServer(1e-9)
     local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(os.clock() * 1000))
@@ -567,17 +664,16 @@ local function mainLoop()
                     local prog = _lastProg
                     if prog then _sawProg = true end
 
-                    local validNames = buildValidNames(q, prog)
-                    local targetMob, mobDist = findNearestValidMob(r.Position, validNames)
+                    local exactNames, containsNames = buildValidNames(q, prog)
+                    local targetMob, mobDist = findNearestValidMob(r.Position, exactNames, containsNames)
                     local distArea = (r.Position - q.mobPos).Magnitude
 
                     if now - _lastDbg > 3 then
                         _lastDbg = now
-                        dlog(string.format("lv=%d st=%s prog=%s mobDist=%s areaDist=%d",
+                        dlog(string.format("lv=%d st=%s prog=%s mob=%s",
                             lv, _state,
                             prog and (prog.cur .. "/" .. prog.max) or "nil",
-                            targetMob and math.floor(mobDist) or "none",
-                            math.floor(distArea)))
+                            targetMob and (targetMob.Name .. ":" .. math.floor(mobDist)) or "none"))
                     end
 
                     if _state == "IDLE" then
@@ -617,52 +713,49 @@ local function mainLoop()
                         end
 
                         if questDone then
-                            stopFlying()
+                            _flyHold = true
                             _state = "DONE"
                             _stateTime = now
                         elseif not _sawProg and (now - _stateTime > 15) then
-                            stopFlying()
+                            disableFlyMode()
                             dlog("⚠ 15s chưa thấy quest → nhận lại", true)
                             _state = "IDLE"
                         else
+                            if not _flyActive then enableFlyMode() end
+
                             if targetMob then
+                                _flyTargetPos = targetMob.HumanoidRootPart.Position
                                 if mobDist <= Config.AttackRadius then
-                                    -- ĐỨNG IM ĐÁNH
-                                    stopFlying()
+                                    _flyHold = true
+                                elseif mobDist > Config.AttackRadius + 15 then
+                                    _flyHold = false
+                                end
+
+                                if _flyHold then
                                     if now - _lastAttack >= Config.Interval then
                                         _lastAttack = now
                                         equipWeapon(c, h)
                                         doHaki(c)
-                                        local hits = attackValidMobs(validNames, r.Position)
+                                        local hits = attackValidMobs(exactNames, containsNames, r.Position)
                                         if hits > 0 then
                                             _fails = 0
                                         elseif _sawProg and (now - _stateTime > 2) then
                                             dumpMobNames()
                                         end
                                     end
-                                else
-                                    -- BAY TỚI ĐÚNG CON QUÁI
-                                    startOrUpdateFly(targetMob.HumanoidRootPart.Position)
-                                    if now - _lastFlyLog > 2 then
-                                        _lastFlyLog = now
-                                        dlog("→ Bay tới " .. targetMob.Name .. " (" .. math.floor(mobDist) .. "m)")
-                                    end
                                 end
                             else
-                                -- Chưa có quái xuất hiện → bay tới vùng quest
-                                if distArea > 20 then
-                                    startOrUpdateFly(q.mobPos)
-                                    if now - _lastFlyLog > 2 then
-                                        _lastFlyLog = now
-                                        dlog("→ Bay tới vùng " .. q.mob .. " (" .. math.floor(distArea) .. "m)")
-                                    end
-                                else
-                                    stopFlying()
-                                    if now - _lastFlyLog > 3 then
-                                        _lastFlyLog = now
-                                        dlog("⏳ Đang chờ quái xuất hiện...")
-                                        dumpMobNames()
-                                    end
+                                _flyTargetPos = q.mobPos
+                                if distArea <= 25 then
+                                    _flyHold = true
+                                elseif distArea > 40 then
+                                    _flyHold = false
+                                end
+                                if _flyHold and (now - _lastAttack >= Config.Interval) then
+                                    _lastAttack = now
+                                    equipWeapon(c, h)
+                                    doHaki(c)
+                                    attackValidMobs(exactNames, containsNames, r.Position)
                                 end
                             end
                         end
@@ -685,7 +778,7 @@ local function mainLoop()
 
                     if _fails >= Config.MaxFails then
                         dlog("❌ Quá nhiều lỗi → dừng", true)
-                        stopFlying()
+                        disableFlyMode()
                         _running = false
                         break
                     end
@@ -721,9 +814,9 @@ function M.Start(cfg)
     _stateTime = 0
     _sawProg = false
     _mobDumpDone = false
-    _lastFlyLog = 0
     debugLines = {}
 
+    startFlyController()
     dlog("🚀 AutoFarm bật (bay " .. Config.FlySpeed .. " studs/s)", true)
     dlog("Level: " .. tostring(getLevel() or "?"))
     _thread = task.spawn(mainLoop)
@@ -732,7 +825,11 @@ end
 
 function M.Stop()
     _running = false
-    stopFlying()
+    disableFlyMode()
+    if _flyControllerConn then
+        pcall(function() _flyControllerConn:Disconnect() end)
+        _flyControllerConn = nil
+    end
     if _thread then
         pcall(task.cancel, _thread)
         _thread = nil
@@ -762,12 +859,7 @@ function M.ToggleDebug()
 end
 
 LP.CharacterAdded:Connect(function()
-    _isFlying = false
-    _flyBV = nil
-    if _noclipConn then
-        _noclipConn:Disconnect()
-        _noclipConn = nil
-    end
+    forceCleanupFly()
     _lastProg = nil
     _lastProgCheck = 0
     _fails = 0
