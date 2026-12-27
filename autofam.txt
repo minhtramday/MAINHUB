@@ -1,9 +1,7 @@
 -- ============================================================
 -- MAINHUB - AUTO FARM LEVEL
 -- File: autofam.txt
--- Version: 10.0.0
--- Fix: chỉ đọc quest UI thực sự Visible, chống kẹt 7/8,
---      xác nhận quest mới trước khi đánh, nhận tại chỗ
+-- Version: 10.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -18,14 +16,14 @@ local PG = LP:WaitForChild("PlayerGui")
 local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    AttackRadius = 28,
+    AttackRadius = 35,
     Interval = 0.08,
     FlySpeed = 130,
     HoverHeight = 12,
     MaxFails = 20,
     ShowDebug = false,
     AttackNear = nil,
-    AcceptTimeout = 2.5, -- giây chờ xác nhận quest mới
+    AcceptTimeout = 2.5,
 }
 
 local AttackModule = Config.AttackNear or _G.ATTACKNEAR or _G.AttackNear
@@ -197,7 +195,7 @@ local _fails = 0
 local _lastDbg = 0
 local _lastProgCheck = 0
 local _lastProg = nil
-local _state = "IDLE" -- IDLE | ACCEPTING | ACTIVE
+local _state = "IDLE"
 local _stateTime = 0
 local _sawProg = false
 
@@ -234,16 +232,11 @@ local function getQuestForLevel(lv)
     return nil
 end
 
--- Kiểm tra 1 instance có thực sự đang visible trên màn hình không
 local function isVisibleInTree(inst)
     local cur = inst
     while cur and cur ~= game do
-        if cur:IsA("GuiObject") and cur.Visible == false then
-            return false
-        end
-        if cur:IsA("ScreenGui") and cur.Enabled == false then
-            return false
-        end
+        if cur:IsA("GuiObject") and cur.Visible == false then return false end
+        if cur:IsA("ScreenGui") and cur.Enabled == false then return false end
         cur = cur.Parent
     end
     return true
@@ -263,8 +256,6 @@ end
 
 local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
 
--- CHỈ đọc TextLabel đang Visible và không nằm trong Chat.
--- Ưu tiên label thuộc frame có tiêu đề "Nhiệm vụ"/"Quest".
 local function getQuestProgress()
     local best = nil
     for _, d in ipairs(PG:GetDescendants()) do
@@ -575,7 +566,7 @@ local function mainLoop()
                 end
 
                 local now = os.clock()
-                if now - _lastProgCheck > 0.4 then
+                if now - _lastProgCheck > 0.2 then
                     _lastProgCheck = now
                     _lastProg = getQuestProgress()
                 end
@@ -608,7 +599,6 @@ local function mainLoop()
                             _sawProg = true
                             dlog("✓ Có quest: "..tostring(prog.text), true)
                         else
-                            -- Gửi StartQuest và chuyển sang ACCEPTING (chưa xác nhận)
                             if now - _lastQuestTry > 1.2 then
                                 _lastQuestTry = now
                                 dlog("→ Gửi StartQuest tại chỗ: "..targetQ.name.." L"..targetQ.lv, true)
@@ -624,14 +614,12 @@ local function mainLoop()
                     elseif _state == "ACCEPTING" then
                         stopAttackModule()
                         if prog then
-                            -- Đã nhận được quest mới
                             _state = "ACTIVE"
                             _stateTime = now
                             _sawProg = true
                             _fails = 0
                             dlog("✅ Đã nhận quest: "..tostring(prog.text), true)
                         elseif now - _stateTime > Config.AcceptTimeout then
-                            -- Hết thời gian chờ -> thử lại ở IDLE
                             _state = "IDLE"
                             _sawProg = false
                             dlog("⚠ Chưa thấy quest mới, thử lại...")
@@ -655,10 +643,8 @@ local function mainLoop()
                             _sawProg = false
                             _lastProg = nil
                             _lastQuestTry = 0
-                            -- Gọi CompleteQuest cho an toàn (nếu server tự hoàn thành thì bỏ qua)
                             pcall(function() CommF:InvokeServer("CompleteQuest") end)
                         elseif not _sawProg and (now - _stateTime > 3) then
-                            -- Đang ACTIVE nhưng chưa từng thấy quest -> quay lại IDLE
                             stopAttackModule()
                             _state = "IDLE"
                             _lastQuestTry = 0
