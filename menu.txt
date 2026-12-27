@@ -1,27 +1,28 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.0.0
+-- Version: 2.1.0 (Dịch chuyển dùng bảng chọn đảo riêng)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local PG = LP:WaitForChild("PlayerGui")
+
 local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
 
--- Load UI Library
 local NovaUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua"))()
 
--- Load các feature
 local AttackNear = loadstring(game:HttpGet(BASE_URL .. "attack.txt"))()
 local Teleport   = loadstring(game:HttpGet(BASE_URL .. "teleport.txt"))()
 local AutoFarm   = loadstring(game:HttpGet(BASE_URL .. "autofam.txt"))()
 local GomMob     = loadstring(game:HttpGet(BASE_URL .. "gomp.txt"))()
 local AutoChest  = loadstring(game:HttpGet(BASE_URL .. "chest.txt"))()
 
--- Tạo cửa sổ chính
 local Win = NovaUI.CreateWindow({
     Title = "MAINHUB",
-    Subtitle = "Blox Fruits",
+    Subtitle = "Blox Fruit",
     ToggleKey = Enum.KeyCode.RightShift,
     BlurEnabled = true,
     Size = UDim2.fromOffset(660, 430),
@@ -40,8 +41,7 @@ SettingTab:AddToggle({
     Default = false,
     Callback = function(state)
         if state then
-            local cfg = AttackNear.GetConfig()
-            AttackNear.Start({ Radius = cfg.Radius, Interval = cfg.Interval })
+            AttackNear.Start({ Radius = 80, Interval = 0.08 })
             Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
         else
             AttackNear.Stop()
@@ -55,19 +55,15 @@ SettingTab:AddSlider({
     Min = 20,
     Max = 200,
     Default = 80,
-    Callback = function(v)
-        AttackNear.SetConfig({ Radius = v })
-    end,
+    Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
 })
 
 SettingTab:AddSlider({
-    Name = "Tốc Độ Đánh (0.04 - 1.0s)",
+    Name = "Tốc Độ Đánh (x0.01s)",
     Min = 4,
     Max = 100,
     Default = 8,
-    Callback = function(v)
-        AttackNear.SetConfig({ Interval = v / 100 })
-    end,
+    Callback = function(v) AttackNear.SetConfig({ Interval = v / 100 }) end,
 })
 
 ------------------------------------------------------------
@@ -115,7 +111,7 @@ FarmTab:AddSlider({
 })
 
 FarmTab:AddSlider({
-    Name = "Tầm Đánh Khi Farm",
+    Name = "Tầm Đánh",
     Min = 20,
     Max = 100,
     Default = 35,
@@ -123,7 +119,7 @@ FarmTab:AddSlider({
 })
 
 ------------------------------------------------------------
--- TAB 3: TIỆN ÍCH (Gom quái + Chest)
+-- TAB 3: TIỆN ÍCH
 ------------------------------------------------------------
 local UtilityTab = Win:AddTab("Tiện Ích")
 
@@ -140,7 +136,6 @@ UtilityTab:AddToggle({
                 Range = 250,
                 GatherRadius = 3,
                 Interval = 0.2,
-                ShowDebug = false,
             })
             Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
         else
@@ -154,15 +149,11 @@ UtilityTab:AddSection("Nhặt Rương")
 
 UtilityTab:AddToggle({
     Name = "Auto Chest",
-    Description = "Bay tới nhặt mọi rương gần nhất",
+    Description = "Bay tới mở toàn bộ rương gần nhất",
     Default = false,
     Callback = function(state)
         if state then
-            AutoChest.Start({
-                FlySpeed = 140,
-                Range = 3000,
-                ShowDebug = false,
-            })
+            AutoChest.Start({ FlySpeed = 140, Range = 3000 })
             Win:Notify("Auto Chest", "Đã bật Auto Chest", 2)
         else
             AutoChest.Stop()
@@ -180,11 +171,73 @@ UtilityTab:AddSlider({
 })
 
 ------------------------------------------------------------
--- TAB 4: DỊCH CHUYỂN (Chọn đảo -> Bật bay / Tắt dừng)
+-- TAB 4: DỊCH CHUYỂN (1 nút chọn đảo + 1 nút bật/tắt bay)
 ------------------------------------------------------------
 local TeleTab = Win:AddTab("Dịch Chuyển")
 
-TeleTab:AddSection("Chọn Đảo Sea 1")
+local selectedIsland = nil
+
+-- Tạo bảng chọn đảo ẩn
+local pickerGui = Instance.new("ScreenGui")
+pickerGui.Name = "MAINHUB_IslandPicker"
+pickerGui.ResetOnSpawn = false
+pickerGui.IgnoreGuiInset = true
+pickerGui.DisplayOrder = 999
+pickerGui.Enabled = false
+pickerGui.Parent = PG
+
+local pickerFrame = Instance.new("Frame")
+pickerFrame.Size = UDim2.new(0, 420, 0, 480)
+pickerFrame.Position = UDim2.new(0.5, -210, 0.5, -240)
+pickerFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+pickerFrame.BorderSizePixel = 0
+pickerFrame.Active = true
+pickerFrame.Draggable = true
+pickerFrame.Parent = pickerGui
+local pfc = Instance.new("UICorner"); pfc.CornerRadius = UDim.new(0, 12); pfc.Parent = pickerFrame
+local pfs = Instance.new("UIStroke"); pfs.Color = Color3.fromRGB(108, 99, 255); pfs.Thickness = 2; pfs.Parent = pickerFrame
+
+local pickerTitle = Instance.new("TextLabel")
+pickerTitle.Size = UDim2.new(1, -60, 0, 42)
+pickerTitle.Position = UDim2.new(0, 12, 0, 0)
+pickerTitle.BackgroundTransparency = 1
+pickerTitle.Text = "CHỌN ĐẢO SEA 1"
+pickerTitle.TextColor3 = Color3.fromRGB(240, 242, 248)
+pickerTitle.TextScaled = true
+pickerTitle.Font = Enum.Font.GothamBlack
+pickerTitle.TextXAlignment = Enum.TextXAlignment.Left
+pickerTitle.Parent = pickerFrame
+
+local pickerClose = Instance.new("TextButton")
+pickerClose.Size = UDim2.new(0, 32, 0, 32)
+pickerClose.Position = UDim2.new(1, -40, 0, 6)
+pickerClose.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+pickerClose.BorderSizePixel = 0
+pickerClose.Text = "✕"
+pickerClose.TextColor3 = Color3.new(1, 1, 1)
+pickerClose.TextScaled = true
+pickerClose.Font = Enum.Font.GothamBold
+pickerClose.Parent = pickerFrame
+local pcc = Instance.new("UICorner"); pcc.CornerRadius = UDim.new(0, 8); pcc.Parent = pickerClose
+pickerClose.MouseButton1Click:Connect(function()
+    pickerGui.Enabled = false
+end)
+
+local pickerScroll = Instance.new("ScrollingFrame")
+pickerScroll.Size = UDim2.new(1, -20, 1, -54)
+pickerScroll.Position = UDim2.new(0, 10, 0, 46)
+pickerScroll.BackgroundTransparency = 1
+pickerScroll.BorderSizePixel = 0
+pickerScroll.ScrollBarThickness = 4
+pickerScroll.ScrollBarImageColor3 = Color3.fromRGB(108, 99, 255)
+pickerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+pickerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+pickerScroll.Parent = pickerFrame
+
+local pickerLayout = Instance.new("UIListLayout")
+pickerLayout.Padding = UDim.new(0, 6)
+pickerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+pickerLayout.Parent = pickerScroll
 
 local islandList = {}
 for name in pairs(Teleport.GetList()) do
@@ -192,51 +245,63 @@ for name in pairs(Teleport.GetList()) do
 end
 table.sort(islandList)
 
-local selectedIsland = islandList[1]
+local selectedLabel = nil
 
--- Tạo danh sách nút chọn đảo; nút được chọn sẽ sáng Accent
-local islandButtons = {}
-local function refreshIslandButtons()
-    for name, btn in pairs(islandButtons) do
-        if name == selectedIsland then
-            btn.BackgroundColor3 = Color3.fromRGB(108, 99, 255)
-            btn.TextColor3 = Color3.new(1, 1, 1)
-        else
-            btn.BackgroundColor3 = Color3.fromRGB(27, 30, 40)
-            btn.TextColor3 = Color3.fromRGB(240, 242, 248)
+for i, name in ipairs(islandList) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -8, 0, 40)
+    btn.BackgroundColor3 = Color3.fromRGB(27, 30, 40)
+    btn.BorderSizePixel = 0
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(240, 242, 248)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.GothamBold
+    btn.LayoutOrder = i
+    btn.Parent = pickerScroll
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
+    local bs = Instance.new("UIStroke"); bs.Color = Color3.fromRGB(48, 52, 68); bs.Thickness = 1; bs.Parent = btn
+
+    btn.MouseButton1Click:Connect(function()
+        selectedIsland = name
+        Teleport.SetIsland(name)
+        pickerGui.Enabled = false
+        if selectedLabel then
+            selectedLabel:SetText("Đã chọn: " .. name, Color3.fromRGB(120, 255, 150))
         end
-    end
+        Win:Notify("Dịch Chuyển", "Đã chọn đảo: " .. name, 2)
+    end)
 end
 
-for _, name in ipairs(islandList) do
-    -- Dùng AddButton có sẵn của NovaUI; chèn thêm logic đổi màu nút
-    TeleTab:AddButton({
-        Name = "📍 " .. name,
-        Description = "Chọn đảo " .. name,
-        Callback = function()
-            selectedIsland = name
-            Teleport.SetIsland(name)
-            refreshIslandButtons()
-            Win:Notify("Dịch Chuyển", "Đã chọn: " .. name, 2)
-        end,
-    })
-end
+-- UI trong tab Dịch Chuyển
+TeleTab:AddSection("Chọn Đảo & Bay Tới")
 
-TeleTab:AddSection("Điều Khiển Bay")
+local statusLbl = TeleTab:AddLabel({
+    Text = "Chưa chọn đảo nào",
+    Color = Color3.fromRGB(150, 155, 175),
+})
+selectedLabel = statusLbl
+
+TeleTab:AddButton({
+    Name = "🗺️ Chọn Đảo",
+    Description = "Bấm để mở bảng chọn 16 đảo Sea 1",
+    Callback = function()
+        pickerGui.Enabled = true
+    end,
+})
 
 TeleTab:AddToggle({
     Name = "Bay Tới Đảo Đã Chọn",
-    Description = "Bật để bay chậm tới đảo, tắt để dừng ngay",
+    Description = "Bật = bay chậm tới đảo | Tắt = dừng ngay",
     Default = false,
     Callback = function(state)
         if state then
             if not selectedIsland then
-                Win:Notify("Dịch Chuyển", "Chưa chọn đảo!", 2)
+                Win:Notify("Dịch Chuyển", "Chưa chọn đảo! Bấm 'Chọn Đảo' trước.", 3)
                 return
             end
             Teleport.SetIsland(selectedIsland)
             local ok, msg = Teleport.Start()
-            Win:Notify("Dịch Chuyển", msg or ("Đang bay tới " .. selectedIsland), 2)
+            Win:Notify("Dịch Chuyển", msg or ("Đang bay tới: " .. selectedIsland), 2)
         else
             Teleport.Stop()
             Win:Notify("Dịch Chuyển", "Đã dừng bay", 2)
@@ -249,9 +314,7 @@ TeleTab:AddSlider({
     Min = 60,
     Max = 250,
     Default = 120,
-    Callback = function(v)
-        Teleport.SetConfig({ FlySpeed = v })
-    end,
+    Callback = function(v) Teleport.SetConfig({ FlySpeed = v }) end,
 })
 
 ------------------------------------------------------------
@@ -259,7 +322,7 @@ TeleTab:AddSlider({
 ------------------------------------------------------------
 local InfoTab = Win:AddTab("Thông Tin")
 
-InfoTab:AddLabel("MAINHUB - Blox Fruits")
+InfoTab:AddLabel("MAINHUB - Blox Fruit")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
 InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
 InfoTab:AddLabel("Kéo thanh tiêu đề để di chuyển menu")
@@ -267,9 +330,7 @@ InfoTab:AddLabel("Kéo thanh tiêu đề để di chuyển menu")
 InfoTab:AddButton({
     Name = "Ẩn Menu",
     Description = "Ẩn bảng điều khiển (bấm nút M để mở lại)",
-    Callback = function()
-        Win:SetVisible(false)
-    end,
+    Callback = function() Win:SetVisible(false) end,
 })
 
 ------------------------------------------------------------
@@ -281,6 +342,7 @@ _G.MAINHUB_STOP = function()
     pcall(function() AutoFarm.Stop() end)
     pcall(function() GomMob.Stop() end)
     pcall(function() AutoChest.Stop() end)
+    pcall(function() pickerGui:Destroy() end)
     pcall(function() Win:Destroy() end)
 end
 
