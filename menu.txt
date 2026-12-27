@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.8.0 (Fix ESP + Fix Lag Cực Mạnh)
+-- Version: 2.9.0 (Full: ESP fixed, Weapon picker, 4 attack speeds, Fix Lag)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -48,7 +48,7 @@ local Win = NovaUI.CreateWindow({
 })
 
 ------------------------------------------------------------
--- FIX LAG HELPERS (DÙNG TOÀN CỤC)
+-- FIX LAG HELPERS
 ------------------------------------------------------------
 local _lagFixed = false
 local _savedLighting = nil
@@ -58,7 +58,6 @@ local function applyMegaFixLag()
     if _lagFixed then return end
     _lagFixed = true
 
-    -- Lưu cấu hình cũ để khôi phục
     _savedLighting = {
         GlobalShadows = Lighting.GlobalShadows,
         FogEnd = Lighting.FogEnd,
@@ -70,11 +69,8 @@ local function applyMegaFixLag()
         EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
         EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
     }
-    pcall(function()
-        _savedQuality = settings().Rendering.QualityLevel
-    end)
+    pcall(function() _savedQuality = settings().Rendering.QualityLevel end)
 
-    -- 1. Tắt mọi hiệu ứng ánh sáng & khí quyển
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 1000000
@@ -88,19 +84,14 @@ local function applyMegaFixLag()
         Lighting.ExposureCompensation = 0
     end)
 
-    -- 2. Xoá các hiệu ứng nặng trong Lighting
     for _, child in ipairs(Lighting:GetChildren()) do
-        if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") or child:IsA("BloomEffect") or child:IsA("BlurEffect") or child:IsA("SunRaysEffect") then
+        if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
             pcall(function() child.Enabled = false end)
         end
     end
 
-    -- 3. Hạ chất lượng đồ họa tối đa
-    pcall(function()
-        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-    end)
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
 
-    -- 4. Tắt toàn bộ hiệu ứng hạt / khói / lửa / vệt trong Workspace
     for _, d in ipairs(WS:GetDescendants()) do
         pcall(function()
             if d:IsA("ParticleEmitter") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
@@ -114,9 +105,7 @@ local function restoreFixLag()
     if not _lagFixed then return end
     _lagFixed = false
 
-    pcall(function()
-        settings().Rendering.QualityLevel = _savedQuality or Enum.QualityLevel.Level05
-    end)
+    pcall(function() settings().Rendering.QualityLevel = _savedQuality or Enum.QualityLevel.Level05 end)
 
     if _savedLighting then
         pcall(function()
@@ -140,7 +129,7 @@ local function restoreFixLag()
 end
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Đánh Xa + Fix Lag Cực Mạnh)
+-- TAB 1: CÀI ĐẶT (Attack + Vũ Khí + Tốc Độ + Fix Lag)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
 
@@ -161,16 +150,51 @@ if AttackNear then
             end
         end,
     })
+
     SettingTab:AddSlider({
         Name = "Bán Kính Đánh",
         Min = 20, Max = 200, Default = 80,
         Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
     })
-    SettingTab:AddSlider({
-        Name = "Tốc Độ Đánh (x0.01s)",
-        Min = 4, Max = 100, Default = 8,
-        Callback = function(v) AttackNear.SetConfig({ Interval = v / 100 }) end,
-    })
+
+    -- 4 mức tốc độ đánh
+    SettingTab:AddSection("Tốc Độ Đánh")
+    local attackSpeedPresets = {
+        { name = "Chậm (0.25s)", interval = 0.25 },
+        { name = "Vừa (0.15s)", interval = 0.15 },
+        { name = "Nhanh (0.08s)", interval = 0.08 },
+        { name = "Super Fast (0.04s)", interval = 0.04 },
+    }
+    for _, preset in ipairs(attackSpeedPresets) do
+        SettingTab:AddButton({
+            Name = preset.name,
+            Description = "Chọn tốc độ đánh " .. preset.name,
+            Callback = function()
+                AttackNear.SetConfig({ Interval = preset.interval })
+                if AutoFarm then
+                    AutoFarm.SetConfig({ Interval = preset.interval })
+                end
+                Win:Notify("Tốc Độ Đánh", "Đã đặt: " .. preset.name, 2)
+            end,
+        })
+    end
+
+    -- 4 nút chọn vũ khí
+    SettingTab:AddSection("Vũ Khí Đánh")
+    local weaponTypes = {"Melee", "Sword", "Gun", "Blox Fruit"}
+    for _, wtype in ipairs(weaponTypes) do
+        SettingTab:AddButton({
+            Name = "Trang bị: " .. wtype,
+            Description = "Chọn cầm " .. wtype .. " khi đánh",
+            Callback = function()
+                AttackNear.SetConfig({ WeaponType = wtype })
+                if AutoFarm then
+                    AutoFarm.SetConfig({ WeaponType = wtype })
+                end
+                Win:Notify("Vũ Khí", "Đã chọn: " .. wtype, 2)
+            end,
+        })
+    end
 else
     SettingTab:AddLabel("Lỗi load attack.txt")
 end
@@ -246,12 +270,12 @@ UtilityTab:AddSection("Gom Quái")
 if GomMob then
     UtilityTab:AddToggle({
         Name = "Gom Quái",
-        Description = "Kéo quái đúng tên quest lại 1 chỗ",
+        Description = "Kéo quái đúng tên quest lại 1 chỗ (bán kính toàn đảo)",
         Default = false,
         Callback = function(state)
             if state then
-                GomMob.Start({ UseQuestName = true, Range = 250, GatherRadius = 3, Interval = 0.2 })
-                Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
+                GomMob.Start({ UseQuestName = true, Range = 9999, GatherRadius = 3, Interval = 0.2 })
+                Win:Notify("Gom Quái", "Đã bật Gom Quái (toàn đảo)", 2)
             else
                 GomMob.Stop()
                 Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
@@ -346,7 +370,7 @@ else
 end
 
 ------------------------------------------------------------
--- ESP (Bật Toggle nào là chạy ngay lập tức)
+-- ESP (Bật Toggle nào là chạy ngay)
 ------------------------------------------------------------
 UtilityTab:AddSection("ESP (Hiển Thị)")
 if AutoESP then
