@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 2.5.0 (Stats dạng Toggle đa chọn + Dịch chuyển gọn)
+-- Version: 2.6.0 (Full: Attack, Farm, Gather, Chest, Stats, Tele, ESP)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -23,6 +23,7 @@ local function safeLoad(url, name)
     return res
 end
 
+-- Load UI Library & tất cả feature modules
 local NovaUI     = safeLoad("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua", "NovaUI")
 local AttackNear = safeLoad(BASE_URL .. "attack.txt", "attack.txt")
 local Teleport   = safeLoad(BASE_URL .. "teleport.txt", "teleport.txt")
@@ -30,12 +31,14 @@ local AutoFarm   = safeLoad(BASE_URL .. "autofam.txt", "autofam.txt")
 local GomMob     = safeLoad(BASE_URL .. "gomp.txt", "gomp.txt")
 local AutoChest  = safeLoad(BASE_URL .. "chest.txt", "chest.txt")
 local AutoStats  = safeLoad(BASE_URL .. "stats.txt", "stats.txt")
+local AutoESP    = safeLoad(BASE_URL .. "esp.txt", "esp.txt")
 
 if not NovaUI then
     warn("[MAINHUB] Không load được NovaUI -> dừng.")
     return
 end
 
+-- Tạo cửa sổ chính
 local Win = NovaUI.CreateWindow({
     Title = "MAINHUB",
     Subtitle = "Blox Fruit",
@@ -45,7 +48,7 @@ local Win = NovaUI.CreateWindow({
 })
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Attack)
+-- TAB 1: CÀI ĐẶT (Đánh Xa)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
 SettingTab:AddSection("Đánh Xa")
@@ -127,7 +130,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 3: TIỆN ÍCH (Gom quái, Chest, Stats)
+-- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats)
 ------------------------------------------------------------
 local UtilityTab = Win:AddTab("Tiện Ích")
 
@@ -176,15 +179,12 @@ else
     UtilityTab:AddLabel("Lỗi load chest.txt")
 end
 
-------------------------------------------------------------
 -- AUTO STATS (Dạng Toggle đa chọn)
-------------------------------------------------------------
 UtilityTab:AddSection("Auto Cộng Chỉ Số (Stats)")
 
 if AutoStats then
     local statTypes = {"Melee", "Defense", "Sword", "Gun", "Blox Fruit"}
 
-    -- Các nút gạt bật nhiều chỉ số cùng lúc
     for _, statName in ipairs(statTypes) do
         UtilityTab:AddToggle({
             Name = "Cộng: " .. statName,
@@ -199,9 +199,7 @@ if AutoStats then
     UtilityTab:AddSlider({
         Name = "Số Điểm Mỗi Lần (Liên tục)",
         Min = 1, Max = 50, Default = 1,
-        Callback = function(v)
-            AutoStats.SetConfig({ BatchSize = v })
-        end,
+        Callback = function(v) AutoStats.SetConfig({ BatchSize = v }) end,
     })
 
     UtilityTab:AddToggle({
@@ -240,6 +238,108 @@ if AutoStats then
     })
 else
     UtilityTab:AddLabel("Lỗi load stats.txt")
+end
+
+------------------------------------------------------------
+-- ESP (Đầy đủ: Quái, Rương, Fruit, Player, Island, Berry)
+------------------------------------------------------------
+UtilityTab:AddSection("ESP (Hiển Thị)")
+
+if AutoESP then
+    local function ensureEspRunning()
+        local cfg = AutoESP.GetConfig()
+        local anyOn = cfg.ShowEnemies or cfg.ShowChests or cfg.ShowFruits
+            or cfg.ShowPlayers or cfg.ShowIslands or cfg.ShowBerries
+        if anyOn then
+            if not AutoESP.IsRunning() then
+                AutoESP.Start({ Active = true })
+            end
+        else
+            AutoESP.Stop()
+        end
+    end
+
+    UtilityTab:AddToggle({
+        Name = "Enemy ESP (Quái)",
+        Description = "Hiện tên, khoảng cách và thanh máu quái",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowEnemies = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Chest ESP (Rương)",
+        Description = "Hiện tên & khoảng cách các rương",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowChests = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Fruit ESP (Trái ác quỷ)",
+        Description = "Hiện tên & khoảng cách trái ác quỷ",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowFruits = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Player ESP (Người chơi)",
+        Description = "Hiện tên, khoảng cách và thanh máu người chơi khác",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowPlayers = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Island ESP (Đảo)",
+        Description = "Hiện tên & khoảng cách các đảo trong map",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowIslands = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Berry ESP (Quả dại)",
+        Description = "Hiện tên & khoảng cách Apple/Pineapple/Banana/Berry",
+        Default = false,
+        Callback = function(state)
+            AutoESP.SetConfig({ ShowBerries = state })
+            ensureEspRunning()
+        end,
+    })
+
+    UtilityTab:AddSlider({
+        Name = "Tầm Quét ESP",
+        Min = 200, Max = 3000, Default = 1500,
+        Callback = function(v) AutoESP.SetConfig({ MaxDistance = v }) end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Hiện Khoảng Cách",
+        Description = "Hiển thị số mét trên ESP",
+        Default = true,
+        Callback = function(state) AutoESP.SetConfig({ ShowDistance = state }) end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Hiện Thanh Máu",
+        Description = "Hiển thị thanh máu cho quái & người chơi",
+        Default = true,
+        Callback = function(state) AutoESP.SetConfig({ ShowHealth = state }) end,
+    })
+else
+    UtilityTab:AddLabel("Lỗi load esp.txt")
 end
 
 ------------------------------------------------------------
@@ -403,6 +503,7 @@ _G.MAINHUB_STOP = function()
     pcall(function() if GomMob then GomMob.Stop() end end)
     pcall(function() if AutoChest then AutoChest.Stop() end end)
     pcall(function() if AutoStats then AutoStats.Stop() end end)
+    pcall(function() if AutoESP then AutoESP.Stop() end end)
     pcall(function() Win:Destroy() end)
 end
 
