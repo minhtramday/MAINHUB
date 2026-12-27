@@ -1,0 +1,201 @@
+-- ============================================================
+-- MAINHUB - TELEPORT (SEA 1)
+-- File: teleport.txt
+-- Version: 2.0.0
+--
+-- API:
+--   TP.To("sa mạc")            -- có dấu
+--   TP.To("dao sa mac")        -- không dấu vẫn khớp
+--   TP.To("sa")                -- partial match
+--   TP.To("đảo trời 2")        -- khớp chính xác
+--   TP.ToCoord(x, y, z)        -- toạ độ thủ công
+--   TP.GetList()               -- copy { name = Vector3 }
+--   TP.GetListText()           -- text để show
+--   TP.GetCurrentPos()         -- { x, y, z }
+--   TP.AddCoord(name, x, y, z) -- thêm đảo mới
+--   TP.RemoveCoord(name)       -- xoá đảo
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+
+-- ============================================================
+-- DATA ĐẢO SEA 1 (đã verify)
+-- ============================================================
+local Islands = {
+    ["đấu trường la mã"]     = Vector3.new(-1330, 12, -2842),
+    ["rừng"]                 = Vector3.new(-1496, 65, 10),
+    ["thị trấn trung tâm"]   = Vector3.new(-768, 4, 1594),
+    ["đảo khởi đầu hải tặc"] = Vector3.new(1044, 14, 1478),
+    ["đảo băng"]             = Vector3.new(1263, 97, -1460),
+    ["đảo người cá"]         = Vector3.new(4018, -12, -1775),
+    ["đảo nhà tù"]           = Vector3.new(5263, 10, 447),
+    ["city đài phun nước"]   = Vector3.new(5534, 71, 3965),
+    ["đảo sa mạc"]           = Vector3.new(1159, 13, 4315),
+    ["làng dung nham"]       = Vector3.new(-5204, 18, 8559),
+    ["pháo đài hải quân"]    = Vector3.new(-4522, 19, 4457),
+    ["làng hải tặc"]         = Vector3.new(-1360, 27, 4319),
+    ["khởi đầu hải quân"]    = Vector3.new(-2828, 60, 2166),
+    ["đảo trời 1"]           = Vector3.new(-4749, 8, -464),
+    ["đảo trời 2"]           = Vector3.new(-6024, 5469, 2196),
+    ["đảo trời 3"]           = Vector3.new(-7148, 5593, 512),
+}
+
+-- ============================================================
+-- BỎ DẤU TIẾNG VIỆT (để tìm kiếm dễ)
+-- ============================================================
+local NORMALIZE_MAP = {
+    ["á"]="a",["à"]="a",["ả"]="a",["ã"]="a",["ạ"]="a",
+    ["ă"]="a",["ắ"]="a",["ằ"]="a",["ẳ"]="a",["ẵ"]="a",["ặ"]="a",
+    ["â"]="a",["ấ"]="a",["ầ"]="a",["ẩ"]="a",["ẫ"]="a",["ậ"]="a",
+    ["é"]="e",["è"]="e",["ẻ"]="e",["ẽ"]="e",["ẹ"]="e",
+    ["ê"]="e",["ế"]="e",["ề"]="e",["ể"]="e",["ễ"]="e",["ệ"]="e",
+    ["í"]="i",["ì"]="i",["ỉ"]="i",["ĩ"]="i",["ị"]="i",
+    ["ó"]="o",["ò"]="o",["ỏ"]="o",["õ"]="o",["ọ"]="o",
+    ["ô"]="o",["ố"]="o",["ồ"]="o",["ổ"]="o",["ỗ"]="o",["ộ"]="o",
+    ["ơ"]="o",["ớ"]="o",["ờ"]="o",["ở"]="o",["ỡ"]="o",["ợ"]="o",
+    ["ú"]="u",["ù"]="u",["ủ"]="u",["ũ"]="u",["ụ"]="u",
+    ["ư"]="u",["ứ"]="u",["ừ"]="u",["ử"]="u",["ữ"]="u",["ự"]="u",
+    ["ý"]="y",["ỳ"]="y",["ỷ"]="y",["ỹ"]="y",["ỵ"]="y",
+    ["đ"]="d",
+    ["Á"]="a",["À"]="a",["Ả"]="a",["Ã"]="a",["Ạ"]="a",
+    ["Ă"]="a",["Ắ"]="a",["Ằ"]="a",["Ẳ"]="a",["Ẵ"]="a",["Ặ"]="a",
+    ["Â"]="a",["Ấ"]="a",["Ầ"]="a",["Ẩ"]="a",["Ẫ"]="a",["Ậ"]="a",
+    ["É"]="e",["È"]="e",["Ẻ"]="e",["Ẽ"]="e",["Ẹ"]="e",
+    ["Ê"]="e",["Ế"]="e",["Ề"]="e",["Ể"]="e",["Ễ"]="e",["Ệ"]="e",
+    ["Í"]="i",["Ì"]="i",["Ỉ"]="i",["Ĩ"]="i",["Ị"]="i",
+    ["Ó"]="o",["Ò"]="o",["Ỏ"]="o",["Õ"]="o",["Ọ"]="o",
+    ["Ô"]="o",["Ố"]="o",["Ồ"]="o",["Ổ"]="o",["Ỗ"]="o",["Ộ"]="o",
+    ["Ơ"]="o",["Ớ"]="o",["Ờ"]="o",["Ở"]="o",["Ỡ"]="o",["Ợ"]="o",
+    ["Ú"]="u",["Ù"]="u",["Ủ"]="u",["Ũ"]="u",["Ụ"]="u",
+    ["Ư"]="u",["Ứ"]="u",["Ừ"]="u",["Ử"]="u",["Ữ"]="u",["Ự"]="u",
+    ["Ý"]="y",["Ỳ"]="y",["Ỷ"]="y",["Ỹ"]="y",["Ỵ"]="y",
+    ["Đ"]="d",
+}
+
+local function normalize(s)
+    if not s then return "" end
+    for k, v in pairs(NORMALIZE_MAP) do
+        s = s:gsub(k, v)
+    end
+    return string.lower(s)
+end
+
+-- ============================================================
+-- MODULE
+-- ============================================================
+local Module = {}
+
+local function getCharAndHRP()
+    local char = LP.Character
+    if not char then return nil, nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil, nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil, nil end
+    return char, hrp
+end
+
+function Module.ToCoord(x, y, z)
+    local char, hrp = getCharAndHRP()
+    if not char or not hrp then
+        return false, "Nhân vật không tồn tại hoặc đã chết"
+    end
+    local pos = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    local ok, err = pcall(function()
+        char:PivotTo(CFrame.new(pos))
+    end)
+    if not ok then
+        return false, "Lỗi teleport: " .. tostring(err)
+    end
+    return true, string.format("Đã đến (%.0f, %.0f, %.0f)", pos.X, pos.Y, pos.Z)
+end
+
+function Module.To(name)
+    if not name or name == "" then
+        return false, "Tên đảo trống"
+    end
+    local search = normalize(name)
+    if search == "" then
+        return false, "Tên đảo không hợp lệ"
+    end
+
+    -- 1. Khớp chính xác
+    for islandName, coord in pairs(Islands) do
+        if normalize(islandName) == search then
+            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
+            return false, msg
+        end
+    end
+
+    -- 2. Bắt đầu bằng (starts with)
+    for islandName, coord in pairs(Islands) do
+        local norm = normalize(islandName)
+        if string.sub(norm, 1, #search) == search then
+            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
+            return false, msg
+        end
+    end
+
+    -- 3. Chứa (contains)
+    for islandName, coord in pairs(Islands) do
+        if string.find(normalize(islandName), search, 1, true) then
+            local ok, msg = Module.ToCoord(coord.X, coord.Y, coord.Z)
+            if ok then return true, "Đã đến: " .. islandName .. " — " .. msg end
+            return false, msg
+        end
+    end
+
+    return false, "Không tìm thấy đảo: " .. name
+end
+
+function Module.GetCurrentPos()
+    local _, hrp = getCharAndHRP()
+    if not hrp then return nil end
+    local p = hrp.Position
+    return { x = p.X, y = p.Y, z = p.Z }
+end
+
+function Module.GetList()
+    local copy = {}
+    for k, v in pairs(Islands) do copy[k] = v end
+    return copy
+end
+
+function Module.GetListText()
+    local names = {}
+    for name, _ in pairs(Islands) do
+        table.insert(names, name)
+    end
+    table.sort(names)
+    local lines = { "=== ĐẢO SEA 1 (" .. #names .. ") ===" }
+    for _, name in ipairs(names) do
+        local c = Islands[name]
+        table.insert(lines, string.format("%-24s (%d, %d, %d)",
+            name, math.floor(c.X), math.floor(c.Y), math.floor(c.Z)))
+    end
+    return table.concat(lines, "\n")
+end
+
+function Module.AddCoord(name, x, y, z)
+    if not name or name == "" then return false end
+    Islands[name] = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    return true
+end
+
+function Module.RemoveCoord(name)
+    local search = normalize(name)
+    for k in pairs(Islands) do
+        if normalize(k) == search then
+            Islands[k] = nil
+            return true
+        end
+    end
+    return false
+end
+
+return Module
