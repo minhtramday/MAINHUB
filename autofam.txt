@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - AUTO FARM LEVEL (NO INTERNAL ATTACK)
+-- MAINHUB - AUTO FARM LEVEL (CLEAN - NO FILTER)
 -- File: autofam.txt
--- Version: 7.0.0
+-- Version: 7.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,10 +16,10 @@ local PG = LP:WaitForChild("PlayerGui")
 local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    AttackRadius = 55,
+    AttackRadius = 45,     -- bán kính truyền vào attack.txt (nhỏ để hit đúng quái gần)
     Interval = 0.08,
-    FlySpeed = 130,       -- nhanh hơn, gần quái tự giảm
-    HoverHeight = 12,     -- lơ lửng cách đầu quái 12 studs
+    FlySpeed = 130,
+    HoverHeight = 12,
     MaxFails = 15,
     ShowDebug = false,
     AttackNear = nil,
@@ -102,7 +102,7 @@ local function dlog(msg, important)
 end
 
 -- ============================================================
--- TÊN QUÁI VIỆT - ANH
+-- TÊN QUÁI VIỆT - ANH (chỉ dùng để tìm đúng quái cho hover)
 -- ============================================================
 local VN_MOB_MAP = {
     ["Bandit"]              = {"Cướp", "Tên cướp"},
@@ -198,7 +198,6 @@ local _state = "IDLE"
 local _stateTime = 0
 local _sawProg = false
 
--- FLY / HOVER STATE
 local _flyActive = false
 local _flyBV = nil
 local _noclipConn = nil
@@ -279,7 +278,6 @@ local function buildValidNames(q, prog)
             for _, v in ipairs(VN_MOB_MAP[q.mob]) do addExact(v) end
         end
     end
-
     if prog and prog.text then
         local ex = extractMobNameFromText(prog.text)
         if ex then
@@ -295,7 +293,6 @@ local function buildValidNames(q, prog)
             end
         end
     end
-
     for _, v in ipairs(exact) do addContains(v) end
     return exact, contains
 end
@@ -305,7 +302,6 @@ local function findNearestValidMob(originPos, exact, contains)
     if not enemies then return nil, math.huge end
     local bestExact, dExact = nil, math.huge
     local bestOther, dOther = nil, math.huge
-
     for _, mob in ipairs(enemies:GetChildren()) do
         local mr = mob:FindFirstChild("HumanoidRootPart")
         local mh = mob:FindFirstChildOfClass("Humanoid")
@@ -333,7 +329,7 @@ local function findNearestValidMob(originPos, exact, contains)
 end
 
 -- ============================================================
--- FLY + HOVER CONTROLLER
+-- ATTACK MODULE CONTROL (KHÔNG FILTER — chỉ bật/tắt + set Radius)
 -- ============================================================
 local function stopAttackModule()
     if _attackStarted and AttackModule and AttackModule.Stop then
@@ -342,21 +338,12 @@ local function stopAttackModule()
     _attackStarted = false
 end
 
-local function startAttackModule(exact, contains)
+local function startAttackModule()
     if not AttackModule then return end
-    local names = {}
-    local seen = {}
-    for _, v in ipairs(exact) do
-        if not seen[v] then seen[v] = true; table.insert(names, v) end
-    end
-    for _, v in ipairs(contains) do
-        if #v >= 4 and not seen[v] then seen[v] = true; table.insert(names, v) end
-    end
     pcall(function()
         AttackModule.SetConfig({
             Radius = Config.AttackRadius,
             Interval = Config.Interval,
-            TargetNames = names,
             AutoEquip = true,
             AutoHaki = true,
         })
@@ -367,6 +354,9 @@ local function startAttackModule(exact, contains)
     _attackStarted = true
 end
 
+-- ============================================================
+-- FLY + HOVER
+-- ============================================================
 local function forceStopFly()
     _flyActive = false
     _hoverMob = nil
@@ -433,8 +423,6 @@ local function enableFly()
             end
 
             local desired = nil
-
-            -- Ưu tiên bám quái đang đánh
             if _hoverMob and _hoverMob.Parent then
                 local mh = _hoverMob:FindFirstChildOfClass("Humanoid")
                 local mpart = _hoverMob:FindFirstChild("Head") or _hoverMob:FindFirstChild("HumanoidRootPart")
@@ -444,10 +432,7 @@ local function enableFly()
                     _hoverMob = nil
                 end
             end
-
-            if not desired and _flyTargetPos then
-                desired = _flyTargetPos
-            end
+            if not desired and _flyTargetPos then desired = _flyTargetPos end
 
             if desired then
                 local delta = desired - rr.Position
@@ -457,11 +442,8 @@ local function enableFly()
                 elseif dist > 80 then
                     _flyBV.Velocity = delta.Unit * Config.FlySpeed
                 else
-                    -- Gần quái: bám mượt, không giật
                     local v = delta * 6
-                    if v.Magnitude > Config.FlySpeed then
-                        v = v.Unit * Config.FlySpeed
-                    end
+                    if v.Magnitude > Config.FlySpeed then v = v.Unit * Config.FlySpeed end
                     _flyBV.Velocity = v
                 end
             else
@@ -474,7 +456,6 @@ end
 local function flyToPos(targetPos, entrance)
     local c, h, r = getChar()
     if not c or not r then return false end
-
     if entrance then
         local d = (r.Position - targetPos).Magnitude
         if d > 3000 then
@@ -484,11 +465,9 @@ local function flyToPos(targetPos, entrance)
             return true
         end
     end
-
     enableFly()
     _hoverMob = nil
     _flyTargetPos = targetPos
-
     local start = os.clock()
     while _running and os.clock() - start < 35 do
         local c2, h2, r2 = getChar()
@@ -499,7 +478,6 @@ local function flyToPos(targetPos, entrance)
         end
         task.wait(0.05)
     end
-
     _flyTargetPos = nil
     forceStopFly()
     return false
@@ -511,7 +489,6 @@ end
 local function mainLoop()
     while _running do
         task.wait(0.08)
-
         local c, h, r = getChar()
         if c and r then
             local lv = getLevel()
@@ -521,11 +498,9 @@ local function mainLoop()
                     _lastLevel = lv
                     if _state == "ACTIVE" or _state == "DONE" then _state = "IDLE" end
                 end
-
                 local q = getQuestForLevel(lv)
                 if q then
                     local now = os.clock()
-
                     if now - _lastProgCheck > 0.8 then
                         _lastProgCheck = now
                         _lastProg = getQuestProgress()
@@ -591,16 +566,15 @@ local function mainLoop()
                             _state = "IDLE"
                         else
                             enableFly()
-
                             if targetMob then
                                 _hoverMob = targetMob
                                 local mpart = targetMob:FindFirstChild("Head") or targetMob:FindFirstChild("HumanoidRootPart")
                                 local hoverPos = mpart and (mpart.Position + Vector3.new(0, Config.HoverHeight, 0))
                                 local distToHover = hoverPos and (r.Position - hoverPos).Magnitude or 999
 
-                                if distToHover <= Config.AttackRadius then
-                                    -- LƠ LỬNG TRÊN ĐẦU QUÁI + GỌI ATTACK.TXT
-                                    startAttackModule(exact, contains)
+                                if distToHover <= 35 then
+                                    -- Đã hover đúng trên đầu quái → gọi attack.txt
+                                    startAttackModule()
                                 else
                                     stopAttackModule()
                                 end
