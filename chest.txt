@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: AUTO CHEST FARM
 -- File: chest.txt
--- Version: 1.4.0 (Sát rương 2.5m + Blacklist 60s chống quay lại)
+-- Version: 2.0.0 (Fix dừng sau 1 rương + tối ưu mobile)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -14,14 +14,13 @@ local LP = Players.LocalPlayer
 
 local Config = {
     Active        = false,
-    Range         = 3000,
     FlySpeed      = 140,
-    OpenDistance  = 2.5,      -- giảm còn 2.5 studs để chạm rương
+    OpenDistance  = 3,
     ChestTypes    = {"Chest1", "Chest2", "Chest3"},
     Noclip        = true,
-    OpenDelay     = 0.3,
+    OpenDelay     = 0.35,
     RetryDelay    = 0.15,
-    BlacklistTime = 60,       -- bỏ qua rương đã mở trong 60 giây
+    BlacklistTime = 45,
     ShowDebug     = false,
 }
 
@@ -29,14 +28,10 @@ local _running = false
 local _thread = nil
 local _flyBV = nil
 local _noclipConn = nil
-local _currentTarget = nil
 local _flyConn = nil
-local _opened = {}            -- [part] = time
-local _openedPositions = {}   -- [key] = time (chống respawn cùng chỗ)
+local _currentTarget = nil
+local _blacklist = {} -- [key] = os.clock()
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function getChar()
     local c = LP.Character
     if not c then return nil, nil, nil end
@@ -67,47 +62,48 @@ local function findPrompt(obj)
     return nil
 end
 
-local function findChests(origin, range)
+local function findChests(origin)
     local list = {}
-    local seenPos = {}
+    local seen = {}
+    local now = os.clock()
 
-    for _, d in ipairs(WS:GetDescendants()) do
-        if d:IsA("BasePart") and d.Parent then
-            local isChest = isTargetChest(d.Name)
-                or (d.Parent:IsA("Model") and isTargetChest(d.Parent.Name))
-                or (d.Parent and d.Parent.Name == "Chests")
+    local function consider(part)
+        if not part or not part:IsA("BasePart") or not part.Parent then return end
+        local key = posKey(part.Position)
+        if _blacklist[key] and (now - _blacklist[key]) < Config.BlacklistTime then return end
+        if seen[key] then return end
+        local prompt = findPrompt(part) or findPrompt(part.Parent)
+        if prompt and prompt.Enabled == false then
+            _blacklist[key] = now
+            return
+        end
+        seen[key] = true
+        table.insert(list, { part = part, dist = (part.Position - origin).Magnitude })
+    end
 
-            if isChest then
-                local now = os.clock()
-                local pk = posKey(d.Position)
-
-                local skip = false
-                if _opened[d] and (now - _opened[d]) < Config.BlacklistTime then
-                    skip = true
-                end
-                if _openedPositions[pk] and (now - _openedPositions[pk]) < Config.BlacklistTime then
-                    skip = true
-                end
-
-                if not skip then
-                    local dist = (d.Position - origin).Magnitude
-                    if dist <= range then
-                        local prompt = findPrompt(d) or findPrompt(d.Parent)
-                        if prompt and prompt.Enabled == false then
-                            _opened[d] = now
-                            _openedPositions[pk] = now
-                        else
-                            local dedup = string.format("%d_%d_%d",
-                                math.floor(d.Position.X / 2),
-                                math.floor(d.Position.Y / 2),
-                                math.floor(d.Position.Z / 2))
-                            if not seenPos[dedup] then
-                                seenPos[dedup] = true
-                                table.insert(list, { part = d, dist = dist, prompt = prompt })
-                            end
-                        end
+    local chestsFolder = WS:FindFirstChild("Chests")
+    if chestsFolder then
+        for _, obj in ipairs(chestsFolder:GetChildren()) do
+            if obj:IsA("BasePart") and isTargetChest(obj.Name) then
+                consider(obj)
+            elseif obj:IsA("Model") and isTargetChest(obj.Name) then
+                local p = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+                if p then consider(p) end
+            else
+                for _, child in ipairs(obj:GetChildren()) do
+                    if child:IsA("BasePart") and isTargetChest(child.Name) then
+                        consider(child)
                     end
                 end
+            end
+        end
+    else
+        for _, obj in ipairs(WS:GetChildren()) do
+            if obj:IsA("BasePart") and isTargetChest(obj.Name) then
+                consider(obj)
+            elseif obj:IsA("Model") and isTargetChest(obj.Name) then
+                local p = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+                if p then consider(p) end
             end
         end
     end
@@ -116,10 +112,9 @@ local function findChests(origin, range)
     return list
 end
 
--- Mở rương: ProximityPrompt -> Touch -> ép HRP chạm thẳng vào rương
 local function tryOpenChest(entry)
     local chest = entry.part
-    local prompt = entry.prompt or findPrompt(chest) or findPrompt(chest.Parent)
+    local prompt = findPrompt(chest) or findPrompt(chest.Parent)
 
     if prompt then
         pcall(function()
@@ -138,15 +133,6 @@ local function tryOpenChest(entry)
     local c, h, r = getChar()
     if r then
         pcall(function()
-            -- Đẩy sát vào tâm rương hơn 1.5 studs theo hướng rương
-            local dir = (chest.Position - r.Position)
-            if dir.Magnitude > 0.1 then
-                local pushPos = chest.Position - dir.Unit * 1.5
-                r.CFrame = CFrame.new(Vector3.new(pushPos.X, chest.Position.Y + 2, pushPos.Z))
-            else
-                r.CFrame = CFrame.new(chest.Position + Vector3.new(0, 2, 0))
-            end
-            task.wait(0.05)
             if firetouchinterest then
                 firetouchinterest(r, chest, 0)
                 task.wait(0.05)
@@ -155,15 +141,9 @@ local function tryOpenChest(entry)
         end)
     end
 
-    local now = os.clock()
-    _opened[chest] = now
-    _openedPositions[posKey(chest.Position)] = now
-    return true
+    _blacklist[posKey(chest.Position)] = os.clock()
 end
 
--- ============================================================
--- FLY + NOCLIP
--- ============================================================
 local function enableFly()
     local c, h, r = getChar()
     if not c or not h or not r then return end
@@ -205,7 +185,7 @@ local function enableFly()
 
             local delta = _currentTarget.Position - rr.Position
             local dist = delta.Magnitude
-            if dist < 0.3 then
+            if dist < 0.4 then
                 _flyBV.Velocity = Vector3.zero
             else
                 local speed = Config.FlySpeed
@@ -241,7 +221,10 @@ local function flyToPart(targetPart, stopDist)
     _currentTarget = targetPart
     enableFly()
 
-    while _running and os.clock() - start < 40 do
+    local dist0 = (targetPart.Position - (getChar() and getChar().Position or targetPart.Position)).Magnitude
+    local timeout = math.max(35, (dist0 / Config.FlySpeed) * 2.5)
+
+    while _running and (os.clock() - start) < timeout do
         local c, h, r = getChar()
         if not c or not r or not targetPart.Parent then break end
         if (targetPart.Position - r.Position).Magnitude <= stopDist then
@@ -249,48 +232,53 @@ local function flyToPart(targetPart, stopDist)
             _currentTarget = nil
             return true
         end
-        task.wait(0.03)
+        task.wait(0.05)
     end
     _currentTarget = nil
     return false
 end
 
--- ============================================================
--- MAIN LOOP
--- ============================================================
 local function chestLoop()
-    local lastDebug = 0
     while _running do
-        task.wait(Config.RetryDelay)
-        local c, h, r = getChar()
-        if c and r then
-            local chests = findChests(r.Position, Config.Range)
-            if Config.ShowDebug and os.clock() - lastDebug > 2 then
-                lastDebug = os.clock()
-                print(string.format("[CHEST] Còn %d rương | Gần nhất: %s",
-                    #chests,
-                    chests[1] and (chests[1].part.Name .. ":" .. math.floor(chests[1].dist) .. "m") or "none"))
+        local ok, err = pcall(function()
+            task.wait(Config.RetryDelay)
+            local c, h, r = getChar()
+            if not c or not r then return end
+
+            local now = os.clock()
+            for k, t in pairs(_blacklist) do
+                if now - t > Config.BlacklistTime then _blacklist[k] = nil end
             end
 
-            if #chests > 0 then
-                local nearest = chests[1]
-                if nearest.dist <= Config.OpenDistance then
-                    tryOpenChest(nearest)
-                    task.wait(Config.OpenDelay)
-                else
-                    flyToPart(nearest.part, Config.OpenDistance)
-                end
-            else
-                disableFly()
-                task.wait(0.4)
+            local chests = findChests(r.Position)
+            if Config.ShowDebug then
+                print("[CHEST] Còn:", #chests, chests[1] and (chests[1].part.Name .. " " .. math.floor(chests[1].dist) .. "m") or "")
             end
+
+            if #chests == 0 then
+                disableFly()
+                task.wait(0.6)
+                return
+            end
+
+            local nearest = chests[1]
+            if nearest.dist <= Config.OpenDistance then
+                disableFly()
+                tryOpenChest(nearest)
+                task.wait(Config.OpenDelay)
+            else
+                flyToPart(nearest.part, Config.OpenDistance)
+                disableFly()
+            end
+        end)
+        if not ok then
+            warn("[CHEST] Lỗi: " .. tostring(err))
+            disableFly()
+            task.wait(1)
         end
     end
 end
 
--- ============================================================
--- API
--- ============================================================
 local Module = {}
 
 function Module.Start(override)
