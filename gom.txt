@@ -1,0 +1,324 @@
+-- ============================================================
+-- MAINHUB - FEATURE: GOM QUÁI (MOB GATHER)
+-- File: gomp.txt
+-- Version: 1.0.0
+--
+-- API:
+--   local Gom = loadstring(game:HttpGet("RAW_URL"))()
+--   Gom.Start({ TargetMob = "Gorilla", Range = 200 }) -- hoặc TargetMob = {"Khỉ Đột"}
+--   Gom.Start({ UseQuestName = true })                -- tự lấy tên quái từ nhiệm vụ
+--   Gom.Stop()
+--   Gom.SetConfig({ ... })
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local WS = game:GetService("Workspace")
+
+local LP = Players.LocalPlayer
+local PG = LP:WaitForChild("PlayerGui")
+
+local Config = {
+    Active       = false,
+    UseQuestName = true,     -- true: tự đọc tên quái từ UI nhiệm vụ
+    TargetMob    = nil,      -- chuỗi hoặc bảng tên quái (VD: "Gorilla" / {"Khỉ Đột"})
+    Range        = 180,      -- bán kính quét quái
+    GatherRange  = 8,        -- khoảng cách gom quanh người chơi
+    Interval     = 0.05,     -- thời gian lặp (giây)
+    FreezeMobs   = true,     -- đóng băng quái để không bị kéo về
+    ShowDebug    = false,
+}
+
+local _running = false
+local _thread = nil
+local _frozenParts = {}
+
+-- Bảng map tên quái Việt - Anh (Sea 1)
+local VN_MOB_MAP = {
+    ["Bandit"]              = {"Cướp", "Tên cướp"},
+    ["Monkey"]              = {"Khỉ"},
+    ["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
+    ["Pirate"]              = {"Hải tặc", "Cướp biển"},
+    ["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
+    ["Desert Bandit"]       = {"Cướp sa mạc"},
+    ["Desert Officer"]      = {"Sĩ quan sa mạc"},
+    ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
+    ["Snowman"]             = {"Người tuyết"},
+    ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
+    ["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây"},
+    ["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
+    ["Prisoner"]            = {"Tù nhân"},
+    ["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm"},
+    ["Toga Warrior"]        = {"Chiến binh Toga"},
+    ["Gladiator"]           = {"Đấu sĩ"},
+    ["Military Soldier"]    = {"Lính quân đội", "Binh lính"},
+    ["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp"},
+    ["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh"},
+    ["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công"},
+    ["God's Guard"]         = {"Vệ binh thần", "Lính gác thần"},
+    ["Shanda"]              = {"Shanda"},
+    ["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia"},
+    ["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
+    ["Galley Pirate"]       = {"Hải tặc Galley"},
+    ["Galley Captain"]      = {"Thuyền trưởng Galley"},
+}
+
+local BOSS_WORDS = {
+    "king", "vua", "lord", "expert", "admiral", "warden", "swan",
+    "thunder god", "wysper", "yeti", "the saw", "bobby", "mob leader",
+    "cyborg", "darkbeard", "cursed captain", "tide keeper", "don swan",
+    "fajita", "jeremy", "diamond", "hydra leader", "kilo admiral",
+    "captain elephant", "beautiful pirate", "cake queen", "longma",
+    "soul reaper", "rip_indra", "stone", "gorilla king", "vua khỉ đột",
+}
+
+local function isBossName(name)
+    local low = string.lower(name)
+    for _, w in ipairs(BOSS_WORDS) do
+        if string.find(low, w, 1, true) then return true end
+    end
+    return false
+end
+
+-- Kiểm tra hiển thị GUI (bỏ qua chữ trong Chat/label ẩn)
+local function isVisibleInTree(inst)
+    local cur = inst
+    while cur and cur ~= game do
+        if cur:IsA("GuiObject") and cur.Visible == false then return false end
+        if cur:IsA("ScreenGui") and cur.Enabled == false then return false end
+        cur = cur.Parent
+    end
+    return true
+end
+
+local function isInChat(inst)
+    local p = inst
+    while p and p ~= PG do
+        if string.find(string.lower(p.Name), "chat", 1, true) then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+-- Lấy tên quái từ dòng nhiệm vụ UI ("Đánh bại 8 Khỉ Đột (7/8)")
+local function extractMobFromQuestUI()
+    local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
+    for _, d in ipairs(PG:GetDescendants()) do
+        if d:IsA("TextLabel") and d.Text and d.Text ~= ""
+           and isVisibleInTree(d) and not isInChat(d) then
+            local t = d.Text
+            for _, kw in ipairs(QUEST_KEYWORDS) do
+                if string.find(t, kw, 1, true) then
+                    local n = t:match("Đánh bại%s+%d+%s+(.-)%s+%(")
+                        or t:match("Defeat%s+%d+%s+(.-)%s+%(")
+                        or t:match("Tiêu diệt%s+%d+%s+(.-)%s+%(")
+                    if n then return n:gsub("%s+$","") end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Chuẩn hóa danh sách tên quái mục tiêu
+local function getTargetNames()
+    local names = {}
+    local seen = {}
+    local function add(n)
+        if not n or n == "" then return end
+        local low = string.lower(n)
+        if not seen[low] then seen[low] = true; table.insert(names, low) end
+    end
+
+    if Config.UseQuestName then
+        local qMob = extractMobFromQuestUI()
+        if qMob then add(qMob) end
+    end
+
+    if Config.TargetMob then
+        if type(Config.TargetMob) == "string" then
+            add(Config.TargetMob)
+        elseif type(Config.TargetMob) == "table" then
+            for _, v in ipairs(Config.TargetMob) do add(v) end
+        end
+    end
+
+    -- Map bổ sung tên Anh/Việt
+    local expanded = {}
+    local expandedSeen = {}
+    local function addExp(n)
+        local low = string.lower(n)
+        if not expandedSeen[low] then expandedSeen[low] = true; table.insert(expanded, low) end
+    end
+    for _, n in ipairs(names) do
+        addExp(n)
+        for en, vns in pairs(VN_MOB_MAP) do
+            local matched = (string.lower(en) == n)
+            if not matched then
+                for _, vn in ipairs(vns) do
+                    if string.lower(vn) == n then matched = true; break end
+                end
+            end
+            if matched then
+                addExp(en)
+                for _, vn in ipairs(vns) do addExp(vn) end
+                break
+            end
+        end
+    end
+    return expanded
+end
+
+local function isNameMatch(mobName, targetList)
+    local low = string.lower(mobName)
+    if isBossName(mobName) then return false end
+    for _, v in ipairs(targetList) do
+        if low == v then return true end
+    end
+    return false
+end
+
+local function getCharRoot()
+    local c = LP.Character
+    if not c then return nil, nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if not h or not r or h.Health <= 0 then return nil, nil end
+    return c, r
+end
+
+local function unfreezeAll()
+    for part, _ in pairs(_frozenParts) do
+        if part and part.Parent then
+            pcall(function() part.Anchored = false end)
+        end
+    end
+    _frozenParts = {}
+end
+
+local function freezePart(part)
+    if not part or not part.Parent then return end
+    if not Config.FreezeMobs then return end
+    if not _frozenParts[part] then
+        _frozenParts[part] = true
+    end
+    pcall(function() part.Anchored = true end)
+end
+
+-- Gom 1 mob về điểm đích
+local function moveMobTo(mob, targetPos)
+    local mr = mob:FindFirstChild("HumanoidRootPart")
+    if not mr then return end
+    local head = mob:FindFirstChild("Head")
+    local offset = targetPos - mr.Position
+    if offset.Magnitude > 0.2 then
+        local newCF = CFrame.new(targetPos + Vector3.new(math.random(-2,2), 0, math.random(-2,2)))
+        local _, err = pcall(function()
+            mob:PivotTo(newCF)
+        end)
+        if err then
+            pcall(function()
+                mr.CFrame = newCF
+            end)
+        end
+    end
+    freezePart(mr)
+    if head then freezePart(head) end
+end
+
+local function gatherLoop()
+    local lastDebug = 0
+    while _running do
+        task.wait(Config.Interval)
+
+        local char, hrp = getCharRoot()
+        if not hrp then
+            _frozenParts = {}
+        else
+            local names = getTargetNames()
+            local enemies = WS:FindFirstChild("Enemies")
+            if enemies and #names > 0 then
+                local origin = hrp.Position
+                local look = hrp.CFrame.LookVector
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+                local gatherCenter = origin + flat.Unit * Config.GatherRange
+
+                local count = 0
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if isNameMatch(mob.Name, names) then
+                        local mr = mob:FindFirstChild("HumanoidRootPart")
+                        local mh = mob:FindFirstChildOfClass("Humanoid")
+                        if mr and mh and mh.Health > 0 then
+                            local dist = (mr.Position - origin).Magnitude
+                            if dist <= Config.Range then
+                                moveMobTo(mob, gatherCenter)
+                                count = count + 1
+                            end
+                        end
+                    end
+                end
+
+                if Config.ShowDebug and os.clock() - lastDebug > 2 then
+                    lastDebug = os.clock()
+                    print(string.format("[GOM] Đã gom %d con | Tên: %s", count, table.concat(names, ",")))
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- PUBLIC API
+-- ============================================================
+local Module = {}
+
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
+        end
+    end
+    if _running then return Module end
+
+    _running = true
+    Config.Active = true
+    _thread = task.spawn(gatherLoop)
+    return Module
+end
+
+function Module.Stop()
+    _running = false
+    Config.Active = false
+    if _thread then
+        pcall(task.cancel, _thread)
+        _thread = nil
+    end
+    unfreezeAll()
+end
+
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(cfg) do
+        if Config[k] ~= nil then Config[k] = v end
+    end
+    if cfg.FreezeMobs == false then
+        unfreezeAll()
+    end
+end
+
+function Module.GetConfig()
+    local cp = {}
+    for k, v in pairs(Config) do cp[k] = v end
+    return cp
+end
+
+function Module.IsRunning() return _running end
+
+function Module.ToggleDebug()
+    Config.ShowDebug = not Config.ShowDebug
+end
+
+_G.GomMob = Module
+return Module
