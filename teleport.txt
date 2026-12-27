@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: TELEPORT (BAY LÊN CAO TRƯỚC RỒI BAY TỚI ĐẢO)
+-- MAINHUB - FEATURE: TELEPORT (BAY LÊN KHỎI NƯỚC RỒI TỚI ĐẢO)
 -- File: teleport.txt
--- Version: 1.5.0
+-- Version: 1.6.0 (Fix bay lên trời quá cao)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -12,19 +12,20 @@ local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
 
 local Config = {
-    FlySpeed     = 120,
-    ArriveDist   = 15,
-    SafeHeight   = 60,     -- độ cao bay lên khỏi mặt nước trước khi đi ngang
-    Noclip       = true,
+    FlySpeed   = 120,
+    ArriveDist = 15,
+    SafeY      = 35,   -- độ cao an toàn cố định (vừa đủ trên mặt nước)
+    Noclip     = true,
 }
 
 local _selectedIsland = nil
 local _running = false
-local _phase = "idle" -- "up" -> "travel" -> "down" -> "idle"
+local _phase = "idle" -- "up" -> "travel" -> "down"
 local _flyBV = nil
 local _flyConn = nil
 local _noclipConn = nil
 local _currentTargetPos = nil
+local _targetSafeY = nil
 local _savedPos = nil
 
 local Islands = {
@@ -59,6 +60,7 @@ local function stopFly()
     _running = false
     _phase = "idle"
     _currentTargetPos = nil
+    _targetSafeY = nil
     if _flyConn then pcall(function() _flyConn:Disconnect() end); _flyConn = nil end
     if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
     if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
@@ -83,8 +85,22 @@ local function startFlyTo(targetPos)
     if not char or not hrp or not hum then return false end
 
     _running = true
-    _phase = "up"
     _currentTargetPos = targetPos
+
+    -- Độ cao an toàn cố định: lấy SafeY nhưng không thấp hơn đích nếu đích ở trên cao (đảo trời)
+    _targetSafeY = math.max(Config.SafeY, targetPos.Y + 5)
+
+    -- Nếu đang ở trên cao hơn SafeY (vd đang ở đảo trời) thì giữ độ cao đó
+    local startY = hrp.Position.Y
+    if startY > _targetSafeY then
+        _targetSafeY = startY
+    end
+
+    if startY < _targetSafeY - 5 then
+        _phase = "up"
+    else
+        _phase = "travel"
+    end
 
     if Config.Noclip then
         for _, p in ipairs(char:GetDescendants()) do
@@ -118,21 +134,18 @@ local function startFlyTo(targetPos)
 
         local pos = r2.Position
         local target = _currentTargetPos
-        local safeY = math.max(pos.Y, Config.SafeHeight) + 20
 
         if _phase == "up" then
-            -- Bay lên độ cao an toàn trước (nếu đang thấp hơn SafeHeight)
-            local upGoal = Vector3.new(pos.X, safeY, pos.Z)
+            local upGoal = Vector3.new(pos.X, _targetSafeY, pos.Z)
             local delta = upGoal - pos
-            if delta.Magnitude <= 5 then
+            if delta.Magnitude <= 4 then
                 _phase = "travel"
             else
                 _flyBV.Velocity = delta.Unit * Config.FlySpeed
             end
 
         elseif _phase == "travel" then
-            -- Bay ngang tới đảo ở độ cao an toàn
-            local horizontalTarget = Vector3.new(target.X, safeY, target.Z)
+            local horizontalTarget = Vector3.new(target.X, _targetSafeY, target.Z)
             local delta = horizontalTarget - pos
             local distXZ = Vector3.new(delta.X, 0, delta.Z).Magnitude
 
@@ -143,7 +156,6 @@ local function startFlyTo(targetPos)
             end
 
         elseif _phase == "down" then
-            -- Hạ xuống đúng vị trí đảo
             local delta = target - pos
             if delta.Magnitude <= Config.ArriveDist then
                 stopFly()
