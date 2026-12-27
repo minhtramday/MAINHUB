@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: AUTO CHEST FARM
+-- MAINHUB - FEATURE: AUTO CHEST FARM (ALL CHESTS)
 -- File: chest.txt
--- Version: 1.0.0
+-- Version: 1.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -13,23 +13,26 @@ local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
 
 local Config = {
-    Active        = false,
-    Range         = 600,      -- bán kính tìm rương
-    FlySpeed      = 120,      -- tốc độ bay chậm tới rương
-    OpenDistance  = 10,       -- khoảng cách tới rương để bấm mở
-    ChestTypes    = {"Chest1", "Chest2", "Chest3"},
-    Noclip        = true,     -- xuyên tường khi bay
-    OpenDelay     = 0.6,      -- thời gian chờ giữa các lần mở
-    ShowDebug     = false,
+    Active         = false,
+    Range          = 2500,     -- bán kính quét toàn map (studs)
+    FlySpeed       = 150,      -- tốc độ bay
+    OpenDistance   = 12,       -- khoảng cách tới rương để mở
+    ChestTypes     = {"Chest1", "Chest2", "Chest3", "Chest"},
+    Noclip         = true,
+    OpenDelay      = 0.35,
+    RetryDelay     = 0.1,
+    BlacklistTime  = 15,       -- giây bỏ qua rương đã mở
+    ShowDebug      = false,
 }
 
 local _running = false
 local _thread = nil
 local _flyBV = nil
 local _noclipConn = nil
+local _opened = {}      -- [part] = os.clock() lúc mở
 
 -- ============================================================
--- HELPER
+-- HELPERS
 -- ============================================================
 local function getChar()
     local c = LP.Character
@@ -40,61 +43,111 @@ local function getChar()
     return c, h, r
 end
 
-local function isTargetChest(name)
+local function isChestName(name)
+    local low = string.lower(name)
     for _, t in ipairs(Config.ChestTypes) do
-        if name == t then return true end
+        local tl = string.lower(t)
+        if low == tl or string.find(low, "chest", 1, true) then
+            return true
+        end
     end
     return false
 end
 
--- Tìm tất cả rương trong Workspace (kể cả trong folder con)
+-- Tìm ProximityPrompt bên trong rương hoặc cha/cháu
+local function findPrompt(obj)
+    local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if p then return p end
+    if obj.Parent then
+        p = obj.Parent:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if p then return p end
+    end
+    return nil
+end
+
+-- Tìm toàn bộ rương trong Workspace (kể cả trong Model, _WorldOrigin, Map...)
 local function findChests(origin, range)
     local list = {}
+    local seenPos = {}
+    local function consider(part, model)
+        if not part or not part:IsA("BasePart") then return end
+        if not part.Parent then return end
+
+        local now = os.clock()
+        if _opened[part] and (now - _opened[part]) < Config.BlacklistTime then
+            return
+        end
+
+        local dist = (part.Position - origin).Magnitude
+        if dist > range then return end
+
+        -- Check nếu ProximityPrompt còn Enabled (rương chưa mở)
+        local prompt = findPrompt(part) or (model and findPrompt(model))
+        if prompt and prompt.Enabled == false then
+            _opened[part] = now
+            return
+        end
+
+        -- Deduplicate theo vị trí gần đúng
+        local key = string.format("%d_%d_%d", math.floor(part.Position.X), math.floor(part.Position.Y), math.floor(part.Position.Z))
+        if seenPos[key] then return end
+        seenPos[key] = true
+
+        table.insert(list, { part = part, model = model, dist = dist, prompt = prompt })
+    end
+
     for _, d in ipairs(WS:GetDescendants()) do
-        if d:IsA("BasePart") and isTargetChest(d.Name) then
-            local dist = (d.Position - origin).Magnitude
-            if dist <= range then
-                table.insert(list, { part = d, dist = dist })
-            end
-        elseif d:IsA("Model") and isTargetChest(d.Name) then
-            local p = d:FindFirstChild("HumanoidRootPart") or d:FindFirstChildWhichIsA("BasePart")
-            if p then
-                local dist = (p.Position - origin).Magnitude
-                if dist <= range then
-                    table.insert(list, { part = p, dist = dist })
+        if d:IsA("BasePart") then
+            if isChestName(d.Name) then
+                consider(d, d.Parent)
+            else
+                -- Thử check nếu part là con của Model có tên Chest
+                if d.Parent and d.Parent:IsA("Model") and isChestName(d.Parent.Name) then
+                    consider(d, d.Parent)
                 end
             end
         end
     end
+
     table.sort(list, function(a, b) return a.dist < b.dist end)
     return list
 end
 
--- Tìm ProximityPrompt gần rương để kích hoạt
-local function tryOpenChest(chest)
-    -- 1. ProximityPrompt bên trong hoặc parent
-    local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-        or (chest.Parent and chest.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
+-- Mở rương: ProximityPrompt -> TouchInterest -> Model Prompt
+local function tryOpenChest(entry)
+    local chest = entry.part
+    local prompt = entry.prompt or findPrompt(chest) or (entry.model and findPrompt(entry.model))
 
     if prompt then
         pcall(function()
-            fireproximityprompt(prompt)
+            if fireproximityprompt then
+                fireproximityprompt(prompt)
+            else
+                prompt:InputHoldBegin()
+                task.wait(0.1)
+                prompt:InputHoldEnd()
+            end
         end)
+        _opened[chest] = os.clock()
+        if entry.model then _opened[entry.model] = os.clock() end
         return true
     end
 
-    -- 2. Fallback: gọi sự kiện chạm (Touch)
-    local touchHandler = chest:FindFirstChild("TouchInterest")
-    if touchHandler then
-        local c, h, r = getChar()
-        if r then
-            pcall(function()
+    local c, h, r = getChar()
+    if r then
+        pcall(function()
+            if firetouchinterest then
                 firetouchinterest(r, chest, 0)
                 task.wait(0.05)
                 firetouchinterest(r, chest, 1)
-            end)
-            return true
-        end
+            else
+                chest.CanCollide = false
+                r.CFrame = CFrame.new(chest.Position + Vector3.new(0, 3, 0))
+            end
+        end)
+        _opened[chest] = os.clock()
+        if entry.model then _opened[entry.model] = os.clock() end
+        return true
     end
 
     return false
@@ -157,7 +210,7 @@ end
 
 local function flyToPart(targetPart, stopDist)
     local start = os.clock()
-    while _running and os.clock() - start < 40 do
+    while _running and os.clock() - start < 35 do
         local c, h, r = getChar()
         if not c or not r or not targetPart.Parent then break end
 
@@ -171,7 +224,7 @@ local function flyToPart(targetPart, stopDist)
         enableFly()
         if _flyBV then
             local speed = Config.FlySpeed
-            if dist < 40 then speed = math.max(15, dist * 2.5) end
+            if dist < 60 then speed = math.max(20, dist * 2.5) end
             _flyBV.Velocity = delta.Unit * speed
         end
         task.wait(0.05)
@@ -185,28 +238,30 @@ end
 local function chestLoop()
     local lastDebug = 0
     while _running do
-        task.wait(0.1)
+        task.wait(Config.RetryDelay)
 
         local c, h, r = getChar()
         if c and r then
             local chests = findChests(r.Position, Config.Range)
+
+            if Config.ShowDebug and os.clock() - lastDebug > 2 then
+                lastDebug = os.clock()
+                print(string.format("[CHEST] Còn %d rương trong %dm | Mở gần nhất: %s",
+                    #chests, Config.Range,
+                    chests[1] and (chests[1].part.Name .. ":" .. math.floor(chests[1].dist) .. "m") or "none"))
+            end
+
             if #chests > 0 then
                 local nearest = chests[1]
-                if Config.ShowDebug and os.clock() - lastDebug > 2 then
-                    lastDebug = os.clock()
-                    print(string.format("[CHEST] Tìm thấy %d rương | Gần nhất: %s (%dm)",
-                        #chests, nearest.part.Name, math.floor(nearest.dist)))
-                end
-
                 if nearest.dist <= Config.OpenDistance then
-                    tryOpenChest(nearest.part)
+                    tryOpenChest(nearest)
                     task.wait(Config.OpenDelay)
                 else
                     flyToPart(nearest.part, Config.OpenDistance)
                 end
             else
                 disableFly()
-                task.wait(0.5)
+                task.wait(0.4)
             end
         end
     end
