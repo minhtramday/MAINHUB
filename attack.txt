@@ -1,7 +1,21 @@
 -- ============================================================
--- MAINHUB - TEST: ĐÁNH QUÁI GẦN NHẤT (STANDALONE)
--- Paste vào executor → chạy → auto attack ngay
--- Dừng: _G.MAINHUB_Stop()
+-- MAINHUB - FEATURE: ATTACK NEAREST ENEMY
+-- File: attack.txt
+-- Version: 1.0.0
+--
+-- LOAD:
+--   local AttackNear = loadstring(game:HttpGet("RAW_URL"))()
+--
+-- MENU GỌI:
+--   AttackNear.Start({ Radius = 100 })       -- bật
+--   AttackNear.Stop()                        -- tắt
+--   AttackNear.SetConfig({ Interval = 0.06 })-- đổi khi đang chạy
+--   AttackNear.GetConfig()                   -- đọc config
+--   AttackNear.IsRunning()                   -- bool
+--   AttackNear.AttackOnce()                  -- đánh 1 lần
+--
+-- LƯU Ý: File này KHÔNG tự chạy gì cả.
+--        Phải gọi Start() từ menu mới hoạt động.
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,33 +30,30 @@ local RE_Attack = Net:WaitForChild("RE/RegisterAttack")
 local RE_Hit    = Net:WaitForChild("RE/RegisterHit")
 local CommF     = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
 
--- Dừng vòng lặp cũ nếu chạy lại
-if _G.MAINHUB_Stop then
-    pcall(_G.MAINHUB_Stop)
-end
-local _running = true
-_G.MAINHUB_Stop = function()
-    _running = false
-    print("[MAINHUB] Đã dừng.")
-end
-
 -- ============================================================
--- CONFIG (sửa ở đây để test)
+-- CONFIG MẶC ĐỊNH (tất cả OFF, menu quyết định bật)
 -- ============================================================
-_G.MAINHUB = {
-    AutoAttackNear = false,   -- <<< BẬT SẴN ĐỂ TEST
+local Config = {
+    AutoAttackNear = false,   -- luôn false khi load, Start() sẽ bật
     Radius         = 80,
     Interval       = 0.08,
-    WeaponType     = "Melee", -- "Melee", "Sword", "Blox Fruit", "Gun", "" = auto
+    WeaponType     = "Melee", -- "Melee" | "Sword" | "Blox Fruit" | "Gun" | ""
     AutoEquip      = true,
     AutoHaki       = true,
 }
 
 -- ============================================================
+-- STATE
+-- ============================================================
+local _running     = false
+local _loopThread  = nil
 local _isAttacking = false
 local _lastAttack  = 0
 local _lastHaki    = 0
 
+-- ============================================================
+-- HELPERS
+-- ============================================================
 local function getAliveCharacter()
     local char = LP.Character
     if not char then return nil, nil, nil end
@@ -56,13 +67,13 @@ end
 
 local function resolveWeapon(char)
     local eq = char:FindFirstChildOfClass("Tool")
-    if eq and (not _G.MAINHUB.WeaponType or _G.MAINHUB.WeaponType == "" or eq.ToolTip == _G.MAINHUB.WeaponType) then
+    if eq and (not Config.WeaponType or Config.WeaponType == "" or eq.ToolTip == Config.WeaponType) then
         return eq
     end
     local bp = LP:FindFirstChild("Backpack")
     if bp then
         for _, item in ipairs(bp:GetChildren()) do
-            if item:IsA("Tool") and _G.MAINHUB.WeaponType and _G.MAINHUB.WeaponType ~= "" and item.ToolTip == _G.MAINHUB.WeaponType then
+            if item:IsA("Tool") and Config.WeaponType and Config.WeaponType ~= "" and item.ToolTip == Config.WeaponType then
                 return item
             end
         end
@@ -71,13 +82,13 @@ local function resolveWeapon(char)
 end
 
 local function prepareWeaponAndHaki(char, hum)
-    if _G.MAINHUB.AutoEquip then
+    if Config.AutoEquip then
         local weapon = resolveWeapon(char)
         if weapon and weapon.Parent ~= char then
             pcall(function() hum:EquipTool(weapon) end)
         end
     end
-    if _G.MAINHUB.AutoHaki then
+    if Config.AutoHaki then
         local now = os.clock()
         if not char:FindFirstChild("HasBuso") and (now - _lastHaki >= 2) then
             _lastHaki = now
@@ -94,19 +105,17 @@ local function collectNearTargets(origin, radius, maxParts)
 
     for _, mob in ipairs(enemies:GetChildren()) do
         if #hitTargets >= maxParts then break end
-        if mob ~= LP.Character then
-            local mhrp = mob:FindFirstChild("HumanoidRootPart")
-            local mhum = mob:FindFirstChildOfClass("Humanoid")
-            if mhrp and mhum and mhum.Health > 0 then
-                if (mhrp.Position - origin).Magnitude <= radius then
-                    if not anchor then
-                        anchor = mob:FindFirstChild("Head") or mhrp
-                    end
-                    for _, part in ipairs(mob:GetChildren()) do
-                        if part:IsA("BasePart") then
-                            table.insert(hitTargets, { mob, part })
-                            if #hitTargets >= maxParts then break end
-                        end
+        local mhrp = mob:FindFirstChild("HumanoidRootPart")
+        local mhum = mob:FindFirstChildOfClass("Humanoid")
+        if mhrp and mhum and mhum.Health > 0 then
+            if (mhrp.Position - origin).Magnitude <= radius then
+                if not anchor then
+                    anchor = mob:FindFirstChild("Head") or mhrp
+                end
+                for _, part in ipairs(mob:GetChildren()) do
+                    if part:IsA("BasePart") then
+                        table.insert(hitTargets, { mob, part })
+                        if #hitTargets >= maxParts then break end
                     end
                 end
             end
@@ -118,7 +127,7 @@ end
 local function stepAttackNear()
     if _isAttacking then return end
     local now = os.clock()
-    local interval = math.clamp(tonumber(_G.MAINHUB.Interval) or 0.08, 0.04, 1)
+    local interval = math.clamp(tonumber(Config.Interval) or 0.08, 0.04, 1)
     if (now - _lastAttack) + 0.005 < interval then return end
 
     local char, hum, hrp = getAliveCharacter()
@@ -129,7 +138,7 @@ local function stepAttackNear()
 
     pcall(function()
         prepareWeaponAndHaki(char, hum)
-        local targets, anchor = collectNearTargets(hrp.Position, tonumber(_G.MAINHUB.Radius) or 80, 24)
+        local targets, anchor = collectNearTargets(hrp.Position, tonumber(Config.Radius) or 80, 24)
         if #targets == 0 or not anchor then return end
 
         RE_Attack:FireServer(1e-9)
@@ -140,16 +149,69 @@ local function stepAttackNear()
     _isAttacking = false
 end
 
-task.spawn(function()
-    while _running do
-        local waitDelay = math.clamp(tonumber(_G.MAINHUB.Interval) or 0.08, 0.04, 1)
-        task.wait(waitDelay)
-        if _G.MAINHUB.AutoAttackNear then
-            stepAttackNear()
+-- ============================================================
+-- PUBLIC API (menu gọi những hàm này)
+-- ============================================================
+local Module = {}
+
+-- Bật auto attack. Có thể truyền config override.
+-- VD: Module.Start({ Radius = 120, Interval = 0.06 })
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
         end
     end
-end)
+    if _running then return end
 
-print("[MAINHUB] Đang chạy: Đánh Quái Gần Nhất (Auto = true)")
-print("[MAINHUB] Dừng: _G.MAINHUB_Stop()")
-print("[MAINHUB] Đổi config: _G.MAINHUB.Radius = 120 ...")
+    _running = true
+    Config.AutoAttackNear = true
+
+    _loopThread = task.spawn(function()
+        while _running do
+            local waitDelay = math.clamp(tonumber(Config.Interval) or 0.08, 0.04, 1)
+            task.wait(waitDelay)
+            if _running and Config.AutoAttackNear then
+                stepAttackNear()
+            end
+        end
+    end)
+end
+
+-- Tắt auto attack
+function Module.Stop()
+    _running = false
+    Config.AutoAttackNear = false
+    if _loopThread then
+        pcall(task.cancel, _loopThread)
+        _loopThread = nil
+    end
+end
+
+-- Đổi config khi đang chạy (không cần Stop/Start lại)
+-- VD: Module.SetConfig({ Radius = 150 })
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(cfg) do
+        if Config[k] ~= nil then Config[k] = v end
+    end
+end
+
+-- Lấy bản copy config hiện tại
+function Module.GetConfig()
+    local copy = {}
+    for k, v in pairs(Config) do copy[k] = v end
+    return copy
+end
+
+-- Trạng thái
+function Module.IsRunning()
+    return _running
+end
+
+-- Đánh 1 lần (dùng cho nút "Attack Now" trong menu)
+function Module.AttackOnce()
+    stepAttackNear()
+end
+
+return Module
