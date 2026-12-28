@@ -16,13 +16,13 @@ local Config = {
 	Active        = false,
 	UseQuestName  = true,
 	TargetMob     = nil,
-	GatherRadius  = 3,        -- bán kính nhỏ để các con xếp chồng sát nhau quanh mốc
-	GatherDist    = 15,       -- khoảng cách tham chiếu khi cần gom quanh người chơi
-	PullSpeed     = 55,       -- tốc độ kéo khi quái còn xa điểm đích
-	HoldSpeed     = 10,       -- tốc độ giữ nhẹ khi quái đã gần điểm đích
-	PullThreshold = 4,        -- ngưỡng lệch (studs) để đổi giữa PullSpeed và HoldSpeed
-	MaxForce      = 1e6,      -- lực tối đa của BodyVelocity
-	StepSize      = 8,        -- giữ lại trong Config để tương thích ngược cấu hình cũ
+	GatherRadius  = 3,
+	GatherDist    = 15,
+	PullSpeed     = 55,
+	HoldSpeed     = 10,
+	PullThreshold = 4,
+	MaxForce      = 1e6,
+	StepSize      = 8,
 	Interval      = 0.08,
 	MaxMobs       = 12,
 	ShowDebug     = false,
@@ -30,8 +30,8 @@ local Config = {
 
 local _running = false
 local _thread = nil
-local _savedCollide = {}   -- [Model] = { [BasePart] = boolean }
-local _bodyVelocities = {} -- [BasePart] = BodyVelocity
+local _savedCollide = {}
+local _bodyVelocities = {}
 
 local VN_MOB_MAP = {
 	["Bandit"]              = {"Cướp", "Tên cướp"},
@@ -71,17 +71,23 @@ local BOSS_WORDS = {
 	"soul reaper", "rip_indra", "stone", "gorilla king", "vua khỉ đột",
 }
 
+local QUEST_KEYWORDS = { "Đánh bại", "Defeat", "Hunt", "Kill", "Tiêu diệt", "Hạ gục" }
+
 local function isBossName(name)
 	local low = string.lower(name)
 	for _, w in ipairs(BOSS_WORDS) do
-		if string.find(low, w, 1, true) then return true end
+		if string.find(low, w, 1, true) then
+			return true
+		end
 	end
 	return false
 end
 
 local function getNormalizedVariants(name)
 	local variants = {}
-	if not name or name == "" then return variants end
+	if not name or name == "" then
+		return variants
+	end
 	local low = string.lower(name)
 	variants[low] = true
 	if low:sub(-1) == "s" then variants[low:sub(1, -2)] = true end
@@ -101,8 +107,6 @@ local function isVisibleInTree(inst)
 	return true
 end
 
-local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
-
 local function extractMobFromQuestUI()
 	for _, d in ipairs(PG:GetDescendants()) do
 		if d:IsA("TextLabel") and d.Text and d.Text ~= "" and isVisibleInTree(d) then
@@ -112,7 +116,9 @@ local function extractMobFromQuestUI()
 					local n = t:match("Đánh bại%s+%d+%s+(.-)%s+%(")
 						or t:match("Defeat%s+%d+%s+(.-)%s+%(")
 						or t:match("Tiêu diệt%s+%d+%s+(.-)%s+%(")
-					if n then return n:gsub("%s+$","") end
+					if n then
+						return n:gsub("%s+$", "")
+					end
 				end
 			end
 		end
@@ -125,7 +131,10 @@ local function getTargetNames()
 	local function add(n)
 		if not n or n == "" then return end
 		local low = string.lower(n)
-		if not seen[low] then seen[low] = true; table.insert(names, low) end
+		if not seen[low] then
+			seen[low] = true
+			table.insert(names, low)
+		end
 	end
 
 	if Config.UseQuestName then
@@ -144,8 +153,12 @@ local function getTargetNames()
 	local expanded, eSeen = {}, {}
 	local function addExp(n)
 		local low = string.lower(n)
-		if not eSeen[low] then eSeen[low] = true; table.insert(expanded, low) end
+		if not eSeen[low] then
+			eSeen[low] = true
+			table.insert(expanded, low)
+		end
 	end
+
 	for _, n in ipairs(names) do
 		local vars = getNormalizedVariants(n)
 		for v in pairs(vars) do addExp(v) end
@@ -187,7 +200,6 @@ local function getPlayerRoot()
 	return c, r
 end
 
---// Tắt/khôi phục CanCollide cho toàn bộ BasePart của quái
 local function setMobCanCollide(mob, enabled)
 	if not mob or not mob.Parent then return end
 	if enabled == false then
@@ -217,7 +229,6 @@ local function setMobCanCollide(mob, enabled)
 	end
 end
 
---// Gắn hoặc cập nhật BodyVelocity trên HumanoidRootPart
 local function setRootBodyVelocity(root, velocityVec)
 	if not root or not root.Parent then return end
 
@@ -271,7 +282,6 @@ local function cleanupAllMobs()
 	end
 end
 
---// Kéo 1 mob về vị trí đích bằng BodyVelocity + tắt CanCollide + khoá vật lý
 local function pullMobFlat(mob, targetXZ, targetY)
 	local mr = mob:FindFirstChild("HumanoidRootPart")
 	local mh = mob:FindFirstChildOfClass("Humanoid")
@@ -292,7 +302,6 @@ local function pullMobFlat(mob, targetXZ, targetY)
 		setRootBodyVelocity(mr, Vector3.zero)
 	end
 
-	-- Khoá vật lý để quái không bị rơi tự do / bay loạn khi kéo
 	if mh then
 		pcall(function()
 			mh.PlatformStand = true
@@ -335,7 +344,6 @@ local function gatherLoop()
 					activeSet[item.mob] = true
 				end
 
-				-- Khôi phục CanCollide và xóa BodyVelocity cho các mob không còn trong nhóm gom
 				for mob in pairs(_savedCollide) do
 					if not activeSet[mob] then
 						cleanupSingleMob(mob)
@@ -360,7 +368,7 @@ local function gatherLoop()
 
 					if Config.ShowDebug and os.clock() - lastDebug > 2 then
 						lastDebug = os.clock()
-						print(string.format("[GOM] Mốc: %s | BodyVelocity kéo %d con sát nhau",
+						print(string.format("[GOM] Mốc: %s | Kéo %d con sát nhau",
 							anchor.mob.Name, #validList - 1))
 					end
 				end
