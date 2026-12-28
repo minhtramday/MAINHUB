@@ -13,7 +13,7 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
-local MENU_ICON_85H = "rbxassetid://109918862484063"
+local MENU_ICON_85H = "rbxassetid://126084530813184"
 
 local function safeLoad(url, name)
     local ok, res = pcall(function()
