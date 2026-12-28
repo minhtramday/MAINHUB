@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (TẦM RỘNG + CHẶN KÉO RA KHỎI ĐẢO)
+-- MAINHUB - FEATURE: GOM QUÁI ĐỨNG IM 1 CHỖ ĐỂ ĐÁNH
 -- File: gomp.txt
--- Version: 4.3.1
+-- Version: 4.4.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -13,27 +13,27 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local Config = {
-	Active             = false,
-	UseQuestName       = true,
-	TargetMob          = nil,
-	GatherRadius       = 12,
-	GatherDist         = 350,
-	MaxPullFromPlayer  = 350,
-	MaxPullFromAnchor  = 280,
-	PullSpeed          = 65,
-	HoldSpeed          = 10,
-	PullThreshold      = 5,
-	MaxForce           = 1e6,
-	StepSize           = 8,
-	Interval           = 0.08,
-	MaxMobs            = 16,
-	ShowDebug          = false,
+	Active            = false,
+	UseQuestName      = true,
+	TargetMob         = nil,
+	GatherDist        = 350,
+	MaxPullFromPlayer = 350,
+	MaxPullFromAnchor = 280,
+	PullSpeed         = 80,
+	StopDistance      = 3.5,
+	MaxForce          = 1e7,
+	Interval          = 0.06,
+	MaxMobs           = 16,
+	FreezeInPlace     = true,
+	ShowDebug         = false,
 }
 
 local _running = false
 local _thread = nil
 local _savedCollide = {}
 local _bodyVelocities = {}
+local _bodyPositions = {}
+local _lockedSpot = nil
 
 local VN_MOB_MAP = {
 	["Bandit"]              = {"Cướp", "Tên cướp"},
@@ -237,14 +237,12 @@ local function setRootBodyVelocity(root, velocityVec)
 	local bv = _bodyVelocities[root]
 	if not bv or not bv.Parent or bv.Parent ~= root then
 		if bv then
-			pcall(function()
-				bv:Destroy()
-			end)
+			pcall(function() bv:Destroy() end)
 		end
 		bv = Instance.new("BodyVelocity")
 		bv.Name = "GompBodyVelocity"
 		bv.MaxForce = Vector3.new(Config.MaxForce, Config.MaxForce, Config.MaxForce)
-		bv.P = 1250
+		bv.P = 5000
 		bv.Parent = root
 		_bodyVelocities[root] = bv
 	end
@@ -254,15 +252,39 @@ local function setRootBodyVelocity(root, velocityVec)
 	end)
 end
 
-local function clearRootBodyVelocity(root)
+local function setRootBodyPosition(root, targetPos)
+	if not root or not root.Parent then return end
+
+	local bp = _bodyPositions[root]
+	if not bp or not bp.Parent or bp.Parent ~= root then
+		if bp then
+			pcall(function() bp:Destroy() end)
+		end
+		bp = Instance.new("BodyPosition")
+		bp.Name = "GompBodyPosition"
+		bp.MaxForce = Vector3.new(Config.MaxForce, Config.MaxForce, Config.MaxForce)
+		bp.P = 10000
+		bp.D = 1200
+		bp.Parent = root
+		_bodyPositions[root] = bp
+	end
+
+	pcall(function()
+		bp.Position = targetPos
+	end)
+end
+
+local function clearRootMovers(root)
 	local bv = _bodyVelocities[root]
 	if bv then
-		if bv.Parent then
-			pcall(function()
-				bv:Destroy()
-			end)
-		end
+		if bv.Parent then pcall(function() bv:Destroy() end) end
 		_bodyVelocities[root] = nil
+	end
+
+	local bp = _bodyPositions[root]
+	if bp then
+		if bp.Parent then pcall(function() bp:Destroy() end) end
+		_bodyPositions[root] = nil
 	end
 end
 
@@ -270,32 +292,36 @@ local function cleanupSingleMob(mob)
 	if not mob then return end
 	local mr = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
 	if mr then
-		clearRootBodyVelocity(mr)
+		clearRootMovers(mr)
+		pcall(function()
+			mr.AssemblyLinearVelocity = Vector3.zero
+			mr.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+	local mh = mob:FindFirstChildOfClass("Humanoid")
+	if mh then
+		pcall(function()
+			mh.PlatformStand = false
+			mh.AutoRotate = true
+		end)
 	end
 	setMobCanCollide(mob, true)
 end
 
 local function cleanupAllMobs()
+	_lockedSpot = nil
 	for root in pairs(_bodyVelocities) do
-		clearRootBodyVelocity(root)
+		clearRootMovers(root)
+	end
+	for root in pairs(_bodyPositions) do
+		clearRootMovers(root)
 	end
 	for mob in pairs(_savedCollide) do
 		setMobCanCollide(mob, true)
 	end
 end
 
-local function clampPointToBoundary(posXZ, centerXZ, maxRadius)
-	local flatPos = Vector3.new(posXZ.X, 0, posXZ.Z)
-	local flatCenter = Vector3.new(centerXZ.X, 0, centerXZ.Z)
-	local offset = flatPos - flatCenter
-	local dist = offset.Magnitude
-	if dist > maxRadius and dist > 0.001 then
-		return flatCenter + offset.Unit * maxRadius
-	end
-	return flatPos
-end
-
-local function pullMobFlat(mob, targetXZ, targetY, playerPos, anchorPos)
+local function holdMobStillAt(mob, targetPos, playerPos, anchorPos)
 	local mr = mob:FindFirstChild("HumanoidRootPart")
 	local mh = mob:FindFirstChildOfClass("Humanoid")
 	if not mr then return end
@@ -309,27 +335,30 @@ local function pullMobFlat(mob, targetXZ, targetY, playerPos, anchorPos)
 		return
 	end
 
-	local safeXZ = clampPointToBoundary(targetXZ, anchorPos, math.max(Config.GatherRadius, Config.MaxPullFromAnchor))
-	safeXZ = clampPointToBoundary(safeXZ, playerPos, Config.MaxPullFromPlayer)
-
 	setMobCanCollide(mob, false)
-
-	local targetPos = Vector3.new(safeXZ.X, targetY or cur.Y, safeXZ.Z)
-	local delta = targetPos - cur
-	local dist = delta.Magnitude
-
-	if dist > 1.5 then
-		local direction = delta.Unit
-		local speed = (dist > Config.PullThreshold) and Config.PullSpeed or Config.HoldSpeed
-		setRootBodyVelocity(mr, direction * speed)
-	else
-		setRootBodyVelocity(mr, Vector3.zero)
-	end
 
 	if mh then
 		pcall(function()
-			mh.PlatformStand = true
 			mh.WalkSpeed = 0
+			mh.JumpPower = 0
+			mh.AutoRotate = false
+			mh.PlatformStand = true
+		end)
+	end
+
+	local delta = targetPos - cur
+	local dist = delta.Magnitude
+
+	if dist > Config.StopDistance then
+		setRootBodyVelocity(mr, delta.Unit * Config.PullSpeed)
+		setRootBodyPosition(mr, targetPos)
+	else
+		-- Đã vào điểm gom: khóa đứng im tại chỗ, không trôi đi
+		setRootBodyVelocity(mr, Vector3.zero)
+		setRootBodyPosition(mr, targetPos)
+		pcall(function()
+			mr.AssemblyLinearVelocity = Vector3.zero
+			mr.AssemblyAngularVelocity = Vector3.zero
 		end)
 	end
 end
@@ -381,22 +410,27 @@ local function gatherLoop()
 					local anchor = validList[1]
 					local anchorPos = anchor.root.Position
 
+					-- Chốt điểm đứng yên cố định tại vị trí quái đầu tiên (cập nhật lại nếu quái mốc chết hoặc đi quá xa)
+					if not _lockedSpot or (_lockedSpot - anchorPos).Magnitude > 35 then
+						_lockedSpot = Vector3.new(anchorPos.X, anchorPos.Y, anchorPos.Z)
+					end
+
+					if Config.FreezeInPlace then
+						holdMobStillAt(anchor.mob, _lockedSpot, hrp.Position, _lockedSpot)
+					end
+
 					for i = 2, #validList do
 						local item = validList[i]
-						local angle = (i / #validList) * math.pi * 2
-						local destXZ = Vector3.new(
-							anchorPos.X + math.cos(angle) * Config.GatherRadius,
-							0,
-							anchorPos.Z + math.sin(angle) * Config.GatherRadius
-						)
-						pullMobFlat(item.mob, destXZ, anchorPos.Y, hrp.Position, anchorPos)
+						holdMobStillAt(item.mob, _lockedSpot, hrp.Position, _lockedSpot)
 					end
 
 					if Config.ShowDebug and os.clock() - lastDebug > 2 then
 						lastDebug = os.clock()
-						print(string.format("[GOM] Mốc: %s | Kéo %d con | Tầm: %d",
-							anchor.mob.Name, #validList - 1, Config.GatherDist))
+						print(string.format("[GOM] Chốt đứng im tại 1 điểm | %d quái | Tầm: %d",
+							#validList, Config.GatherDist))
 					end
+				else
+					_lockedSpot = nil
 				end
 			else
 				cleanupAllMobs()
@@ -416,6 +450,7 @@ function Module.Start(override)
 		end
 	end
 	if _running then return Module end
+	_lockedSpot = nil
 	_running = true
 	Config.Active = true
 	_thread = task.spawn(gatherLoop)
