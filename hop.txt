@@ -1,0 +1,227 @@
+-- ============================================================
+-- MAINHUB - FEATURE: TARGET SERVER HOPPER
+-- File: hop.txt
+-- Version: 1.0.0
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+
+local LP = Players.LocalPlayer
+
+local Config = {
+	AutoHop       = false,
+	ApiBaseUrl    = "https://realkidapi.online/api.php",
+	Target        = "AllFruits",
+	PlaceId       = tonumber(game.PlaceId) or 0,
+	RetryDelay    = 4,
+	AvoidCurrent  = true,
+	FallbackPublic = true,
+	MaxRetries    = 8,
+}
+
+local _running = false
+local _thread = nil
+local _hopping = false
+local _visitedJobs = {}
+
+local function urlEncode(str)
+	str = tostring(str or "")
+	return (str:gsub("([^%w%-_%.~])", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end))
+end
+
+local function httpGetRaw(url)
+	local reqFn = (syn and syn.request) or (http and http.request) or http_request or request
+	if type(reqFn) == "function" then
+		local ok, res = pcall(reqFn, { Url = url, Method = "GET" })
+		if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
+			return res.Body
+		end
+	end
+	if game.HttpGet then
+		local ok, body = pcall(function() return game:HttpGet(url) end)
+		if ok and type(body) == "string" and #body > 0 then
+			return body
+		end
+	end
+	return nil
+end
+
+local function extractJobIds(decoded)
+	local out = {}
+	local function collect(node)
+		if type(node) ~= "table" then return end
+		local cand = node.jobId or node.JobId or node.job_id or node.id
+		if type(cand) == "string" and #cand >= 16 then
+			table.insert(out, cand)
+		end
+		for _, v in pairs(node) do
+			if type(v) == "table" then
+				collect(v)
+			end
+		end
+	end
+	collect(decoded)
+	return out
+end
+
+local function fetchTargetServer(placeId, target)
+	if not Config.ApiBaseUrl or Config.ApiBaseUrl == "" then return nil end
+	local sep = string.find(Config.ApiBaseUrl, "?", 1, true) and "&" or "?"
+	local url = string.format("%s%splaceId=%s&target=%s",
+		Config.ApiBaseUrl,
+		sep,
+		tostring(placeId),
+		urlEncode(target)
+	)
+
+	local raw = httpGetRaw(url)
+	if not raw then return nil end
+
+	-- Trường hợp API trả thẳng chuỗi JobId
+	local trimmed = raw:gsub("^%s*(.-)%s*$", "%1")
+	if trimmed:match("^[%w%-]+$") and #trimmed >= 16 then
+		return trimmed
+	end
+
+	local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok or type(decoded) ~= "table" then return nil end
+
+	local curJob = tostring(game.JobId)
+	local candidates = extractJobIds(decoded)
+	for _, jobId in ipairs(candidates) do
+		local isSame = (jobId == curJob)
+		local isVisited = _visitedJobs[jobId] == true
+		if (not Config.AvoidCurrent or not isSame) and not isVisited then
+			return jobId
+		end
+	end
+	return nil
+end
+
+local function fetchFallbackPublicServer(placeId)
+	if not Config.FallbackPublic then return nil end
+	local url = string.format(
+		"https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=100",
+		tostring(placeId)
+	)
+	local raw = httpGetRaw(url)
+	if not raw then return nil end
+
+	local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table" then return nil end
+
+	local curJob = tostring(game.JobId)
+	for _, srv in ipairs(decoded.data) do
+		local jobId = srv.id
+		local playing = tonumber(srv.playing) or 999
+		local maxPlayers = tonumber(srv.maxPlayers) or 0
+		if type(jobId) == "string"
+			and jobId ~= curJob
+			and not _visitedJobs[jobId]
+			and maxPlayers > 0
+			and playing < maxPlayers then
+			return jobId
+		end
+	end
+	return nil
+end
+
+local function doHopOnce()
+	if _hopping then return false end
+	_hopping = true
+
+	local curJob = tostring(game.JobId)
+	if curJob ~= "" then
+		_visitedJobs[curJob] = true
+	end
+
+	local placeId = tonumber(Config.PlaceId) or tonumber(game.PlaceId)
+	local target = tostring(Config.Target or "AllFruits")
+
+	local chosenJob = fetchTargetServer(placeId, target)
+	if not chosenJob then
+		chosenJob = fetchFallbackPublicServer(placeId)
+	end
+
+	if chosenJob then
+		_visitedJobs[chosenJob] = true
+		local ok = pcall(function()
+			TeleportService:TeleportToPlaceInstance(placeId, chosenJob, LP)
+		end)
+		_hopping = false
+		return ok
+	end
+
+	_hopping = false
+	return false
+end
+
+local function hopLoop()
+	local attempts = 0
+	while _running do
+		if Config.AutoHop then
+			local moved = doHopOnce()
+			attempts = moved and 0 or (attempts + 1)
+			if attempts >= (tonumber(Config.MaxRetries) or 8) then
+				-- Xóa lịch sử job cũ để cho phép thử lại vòng mới nếu chưa đổi được server
+				table.clear(_visitedJobs)
+				attempts = 0
+			end
+		end
+		task.wait(math.clamp(tonumber(Config.RetryDelay) or 4, 1, 30))
+	end
+end
+
+local Module = {}
+
+function Module.Start(override)
+	if override then
+		for k, v in pairs(override) do
+			if Config[k] ~= nil then Config[k] = v end
+		end
+	end
+	Config.AutoHop = true
+	if _running then return Module end
+	_running = true
+	_thread = task.spawn(hopLoop)
+	return Module
+end
+
+function Module.Stop()
+	_running = false
+	Config.AutoHop = false
+	if _thread then
+		pcall(task.cancel, _thread)
+		_thread = nil
+	end
+end
+
+function Module.SetConfig(cfg)
+	if not cfg then return end
+	for k, v in pairs(cfg) do
+		if Config[k] ~= nil then Config[k] = v end
+	end
+end
+
+function Module.GetConfig()
+	local cp = {}
+	for k, v in pairs(Config) do cp[k] = v end
+	return cp
+end
+
+function Module.IsRunning()
+	return _running
+end
+
+function Module.HopOnce()
+	return doHopOnce()
+end
+
+_G.AutoHop = Module
+return Module
