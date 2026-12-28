@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: GOM QUÁI TOÀN ĐẢO
 -- File: gomp.txt
--- Version: 2.3.0 (Gom tất cả các đàn cùng tên trên đảo)
+-- Version: 2.4.0 (Fix tên số nhiều Snowmans/Snowman)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,8 +16,8 @@ local Config = {
     Active       = false,
     UseQuestName = true,
     TargetMob    = nil,
-    Range        = 99999,   -- quét toàn bộ đảo, không giới hạn
-    GatherRadius = 4,       -- bán kính gom quanh con mốc
+    Range        = 99999,
+    GatherRadius = 4,
     Interval     = 0.2,
     ShowDebug    = false,
 }
@@ -32,7 +32,7 @@ local VN_MOB_MAP = {
     ["Pirate"]              = {"Hải tặc", "Cướp biển"},
     ["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
     ["Desert Bandit"]       = {"Cướp sa mạc"},
-    ["Desert Officer"]      = {"Sĩ quan sa mạc"},
+    ["Desert Officer"]      = {"Ủy Viên Sa Mạc", "Sĩ quan sa mạc"},
     ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
     ["Snowman"]             = {"Người tuyết"},
     ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
@@ -110,7 +110,10 @@ local function getTargetNames()
 
     if Config.UseQuestName then
         local qMob = extractMobFromQuestUI()
-        if qMob then add(qMob) end
+        if qMob then
+            add(qMob)
+            if qMob:sub(-1) == "s" then add(qMob:sub(1, -2)) end
+        end
     end
 
     if Config.TargetMob then
@@ -128,6 +131,7 @@ local function getTargetNames()
     end
     for _, n in ipairs(names) do
         addExp(n)
+        if n:sub(-1) == "s" then addExp(n:sub(1, -2)) end
         for en, vns in pairs(VN_MOB_MAP) do
             local matched = (string.lower(en) == n)
             if not matched then
@@ -150,6 +154,9 @@ local function isNameMatch(mobName, targets)
     local low = string.lower(mobName)
     for _, v in ipairs(targets) do
         if low == v then return true end
+        if #v >= 4 and (string.find(low, v, 1, true) or string.find(v, low, 1, true)) then
+            return true
+        end
     end
     return false
 end
