@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS + MOBILE COMPACT
+-- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS + MOBILE COMPACT + HOP
 -- File: menu.txt
--- Version: 4.2.0
+-- Version: 4.2.1
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -14,6 +14,16 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
 local MENU_ICON_85H = "rbxassetid://126084530813184"
+
+local HOP_TARGETS = {
+    "AllFruits",
+    "Server 4 Hours",
+    "Full Moon 5/5",
+    "God's Chalice",
+    "Sweet Chalice",
+    "White Cloud Berry",
+    "Red Cherry Berry",
+}
 
 local function safeLoad(url, name)
     local ok, res = pcall(function()
@@ -35,6 +45,7 @@ local AutoChest  = safeLoad(BASE_URL .. "chest.txt", "chest.txt")
 local AutoStats  = safeLoad(BASE_URL .. "stats.txt", "stats.txt")
 local AutoESP    = safeLoad(BASE_URL .. "esp.txt", "esp.txt")
 local AutoFruit  = safeLoad(BASE_URL .. "fruit.txt", "fruit.txt")
+local AutoHop    = safeLoad(BASE_URL .. "hop.txt", "hop.txt") or _G.AutoHop
 
 if not NovaUI then
     warn("[MAINHUB] Không load được NovaUI -> dừng.")
@@ -123,6 +134,7 @@ local CurrentWeapon = "Melee"
 local FarmRadius = 35
 local FarmFlySpeed = 130
 local FarmHover = 12
+local SelectedHopTarget = HOP_TARGETS[1]
 
 ------------------------------------------------------------
 -- FIX LAG HELPERS
@@ -209,7 +221,7 @@ local InfoTab = Win:AddTab("Thông Tin")
 
 InfoTab:AddSection("Thông Tin Script")
 InfoTab:AddLabel("MAINHUB - Blox Fruits")
-InfoTab:AddLabel("Phiên bản: 4.2.0")
+InfoTab:AddLabel("Phiên bản: 4.2.1")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
 InfoTab:AddLabel("Mobile: bấm nút 85H góc trái")
 
@@ -860,8 +872,69 @@ SettingTab:AddLabel("Phím tắt: RightShift để ẩn/hiện menu")
 -- TAB 10: MISC
 ------------------------------------------------------------
 local MiscTab = Win:AddTab("Khác")
+MiscTab:AddSection("Server Hop")
+
+local hopTargetLabel = MiscTab:AddLabel({
+    Text = "Target Hop: " .. SelectedHopTarget,
+    Color = Color3.fromRGB(150, 220, 255),
+})
+
+local hopIdx = 1
+MiscTab:AddButton({
+    Name = "Đổi Target Hop",
+    Description = "Chuyển giữa AllFruits / Server 4 Hours / Full Moon 5/5 / Chalice / Berry",
+    Callback = function()
+        hopIdx = (hopIdx % #HOP_TARGETS) + 1
+        SelectedHopTarget = HOP_TARGETS[hopIdx]
+        pcall(function() hopTargetLabel:SetText("Target Hop: " .. SelectedHopTarget) end)
+        if AutoHop and AutoHop.SetConfig then
+            pcall(AutoHop.SetConfig, { Target = SelectedHopTarget, PlaceId = tonumber(game.PlaceId) or 0 })
+        end
+        Win:Notify("Hop Server", "Target: " .. SelectedHopTarget, 2)
+    end,
+})
+
+if AutoHop then
+    MiscTab:AddToggle({
+        Name = "Auto Hop Server",
+        Description = "Tự động tìm server theo Target đã chọn",
+        Default = false,
+        Callback = function(state)
+            if state then
+                if AutoHop.Start then
+                    pcall(AutoHop.Start, { Target = SelectedHopTarget, PlaceId = tonumber(game.PlaceId) or 0 })
+                end
+                updateStatus("Đang bật Auto Hop (" .. SelectedHopTarget .. ")")
+                Win:Notify("Hop Server", "Đã bật Auto Hop: " .. SelectedHopTarget, 2)
+            else
+                if AutoHop.Stop then pcall(AutoHop.Stop) end
+                updateStatus("Đã tắt Auto Hop")
+                Win:Notify("Hop Server", "Đã tắt Auto Hop", 2)
+            end
+        end,
+    })
+
+    MiscTab:AddButton({
+        Name = "Hop Ngay 1 Lần",
+        Description = "Thực hiện đổi server ngay theo Target hiện tại",
+        Callback = function()
+            if AutoHop.SetConfig then
+                pcall(AutoHop.SetConfig, { Target = SelectedHopTarget, PlaceId = tonumber(game.PlaceId) or 0 })
+            end
+            if AutoHop.HopOnce then
+                pcall(AutoHop.HopOnce)
+            elseif AutoHop.Start then
+                pcall(AutoHop.Start, { Target = SelectedHopTarget, PlaceId = tonumber(game.PlaceId) or 0 })
+            end
+            Win:Notify("Hop Server", "Đang tìm server: " .. SelectedHopTarget, 2)
+        end,
+    })
+else
+    MiscTab:AddLabel("Chưa có hop.txt trên repo (thêm hop.txt để bật)")
+end
+
 MiscTab:AddSection("Tiện Ích Khác")
-MiscTab:AddLabel("Rejoin / Server Hop / Anti AFK: Chưa hỗ trợ")
+MiscTab:AddLabel("Rejoin / Anti AFK: Chưa hỗ trợ")
 MiscTab:AddLabel("Discord: Chưa có link")
 
 ------------------------------------------------------------
@@ -877,6 +950,7 @@ _G.MAINHUB_STOP = function()
     pcall(function() if AutoStats then AutoStats.Stop() end end)
     pcall(function() if AutoESP then AutoESP.Stop() end end)
     pcall(function() if AutoFruit then AutoFruit.Stop() end end)
+    pcall(function() if AutoHop and AutoHop.Stop then AutoHop.Stop() end end)
     pcall(function() Win:Destroy() end)
 end
 
