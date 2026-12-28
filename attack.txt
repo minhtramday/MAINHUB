@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ATTACK ALL IN RADIUS (MULTI-HIT)
+-- MAINHUB - FEATURE: ATTACK ALL IN RADIUS (SINGLE HITPACK)
 -- File: attack.txt
--- Version: 2.2.0
+-- Version: 2.3.0 (1 gói RE_Hit cho toàn bộ quái trong tầm, anchor = HRP player)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -23,7 +23,7 @@ local Config = {
     WeaponType = "Melee",
     AutoEquip = true,
     AutoHaki = true,
-    MaxMobsPerHit = 15,
+    MaxParts = 120,    -- tổng số part tối đa trong 1 gói RE_Hit
 }
 
 local _running = false
@@ -79,57 +79,45 @@ local function prepareWeaponAndHaki(char, hum)
     end
 end
 
-local function attackAllMobs(origin, radius)
+-- 1 gói RE_Hit duy nhất chứa tất cả part của mọi quái trong bán kính
+local function attackAllInOnePack(origin, radius, playerHRP)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return 0 end
 
-    local mobsInRange = {}
+    local allParts = {}
+    local mobCount = 0
+
     for _, mob in ipairs(enemies:GetChildren()) do
         local mhrp = mob:FindFirstChild("HumanoidRootPart")
         local mhum = mob:FindFirstChildOfClass("Humanoid")
         if mhrp and mhum and mhum.Health > 0 then
             local dist = (mhrp.Position - origin).Magnitude
             if dist <= radius then
-                table.insert(mobsInRange, { mob = mob, hrp = mhrp, dist = dist })
-            end
-        end
-    end
-
-    if #mobsInRange == 0 then return 0 end
-    table.sort(mobsInRange, function(a, b) return a.dist < b.dist end)
-
-    if #mobsInRange > Config.MaxMobsPerHit then
-        while #mobsInRange > Config.MaxMobsPerHit do
-            table.remove(mobsInRange)
-        end
-    end
-
-    RE_Attack:FireServer(1e-9)
-
-    local now = os.clock()
-    local hitCount = 0
-
-    for i, item in ipairs(mobsInRange) do
-        local mob = item.mob
-        local anchor = mob:FindFirstChild("Head") or item.hrp
-        if anchor then
-            local parts = {}
-            for _, p in ipairs(mob:GetChildren()) do
-                if p:IsA("BasePart") then
-                    table.insert(parts, { mob, p })
+                mobCount = mobCount + 1
+                -- Lấy tất cả BasePart kể cả trong Accessory
+                for _, p in ipairs(mob:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        table.insert(allParts, { mob, p })
+                        if #allParts >= Config.MaxParts then break end
+                    end
                 end
             end
-            if #parts > 0 then
-                local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000)) .. "_" .. i
-                pcall(function()
-                    RE_Hit:FireServer(anchor, parts, {}, tag)
-                end)
-                hitCount = hitCount + 1
-            end
         end
+        if #allParts >= Config.MaxParts then break end
     end
 
-    return hitCount
+    if #allParts == 0 then return 0 end
+
+    RE_Attack:FireServer(1e-9)
+    local now = os.clock()
+    local tag = tostring(LP.UserId) .. "_" .. tostring(math.floor(now * 1000))
+
+    -- anchor = HRP của người chơi (vì quái đã bị gom sát quanh player)
+    pcall(function()
+        RE_Hit:FireServer(playerHRP, allParts, {}, tag)
+    end)
+
+    return mobCount
 end
 
 local function stepAttackNear()
@@ -143,7 +131,7 @@ local function stepAttackNear()
 
     pcall(function()
         prepareWeaponAndHaki(char, hum)
-        attackAllMobs(hrp.Position, tonumber(Config.Radius) or 80)
+        attackAllInOnePack(hrp.Position, tonumber(Config.Radius) or 80, hrp)
     end)
 end
 
