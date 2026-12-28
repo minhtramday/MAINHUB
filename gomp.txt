@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: GOM QUÁI (TẦM RỘNG + CHẶN KÉO RA KHỎI ĐẢO)
 -- File: gomp.txt
--- Version: 4.3.0
+-- Version: 4.3.1
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,17 +16,17 @@ local Config = {
 	Active             = false,
 	UseQuestName       = true,
 	TargetMob          = nil,
-	GatherRadius       = 5,
-	GatherDist         = 65,
-	MaxPullFromPlayer  = 75,
-	MaxPullFromAnchor  = 45,
-	PullSpeed          = 45,
-	HoldSpeed          = 8,
-	PullThreshold      = 4,
+	GatherRadius       = 12,
+	GatherDist         = 350,
+	MaxPullFromPlayer  = 350,
+	MaxPullFromAnchor  = 280,
+	PullSpeed          = 65,
+	HoldSpeed          = 10,
+	PullThreshold      = 5,
 	MaxForce           = 1e6,
 	StepSize           = 8,
 	Interval           = 0.08,
-	MaxMobs            = 12,
+	MaxMobs            = 16,
 	ShowDebug          = false,
 }
 
@@ -304,13 +304,12 @@ local function pullMobFlat(mob, targetXZ, targetY, playerPos, anchorPos)
 	local distFromPlayer = (Vector3.new(cur.X, 0, cur.Z) - Vector3.new(playerPos.X, 0, playerPos.Z)).Magnitude
 	local distFromAnchor = (Vector3.new(cur.X, 0, cur.Z) - Vector3.new(anchorPos.X, 0, anchorPos.Z)).Magnitude
 
-	-- Nếu quái đã lệch quá xa người chơi hoặc quái mốc (dễ trôi ra biển/khỏi đảo), nhả lực để tránh kéo văng thêm
 	if distFromPlayer > Config.MaxPullFromPlayer or distFromAnchor > Config.MaxPullFromAnchor then
 		cleanupSingleMob(mob)
 		return
 	end
 
-	local safeXZ = clampPointToBoundary(targetXZ, anchorPos, math.min(Config.GatherRadius, Config.MaxPullFromAnchor))
+	local safeXZ = clampPointToBoundary(targetXZ, anchorPos, math.max(Config.GatherRadius, Config.MaxPullFromAnchor))
 	safeXZ = clampPointToBoundary(safeXZ, playerPos, Config.MaxPullFromPlayer)
 
 	setMobCanCollide(mob, false)
