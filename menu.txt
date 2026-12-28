@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - MENU CHÍNH (NovaUI)
+-- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS CHUẨN
 -- File: menu.txt
--- Version: 3.1.0 (Full 8 features + Fruit + Fix Lag)
+-- Version: 4.0.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -47,6 +47,12 @@ local Win = NovaUI.CreateWindow({
     BlurEnabled = true,
     Size = UDim2.fromOffset(660, 430),
 })
+
+-- Biến toàn cục lưu cấu hình nhanh
+local CurrentWeapon = "Melee"
+local FarmRadius = 35
+local FarmFlySpeed = 130
+local FarmHover = 12
 
 ------------------------------------------------------------
 -- FIX LAG HELPERS
@@ -105,9 +111,7 @@ end
 local function restoreFixLag()
     if not _lagFixed then return end
     _lagFixed = false
-
     pcall(function() settings().Rendering.QualityLevel = _savedQuality or Enum.QualityLevel.Level05 end)
-
     if _savedLighting then
         pcall(function()
             Lighting.GlobalShadows = _savedLighting.GlobalShadows
@@ -121,7 +125,6 @@ local function restoreFixLag()
             Lighting.EnvironmentSpecularScale = _savedLighting.EnvironmentSpecularScale
         end)
     end
-
     for _, child in ipairs(Lighting:GetChildren()) do
         if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
             pcall(function() child.Enabled = true end)
@@ -130,127 +133,51 @@ local function restoreFixLag()
 end
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Attack, Speed, Weapon, Fruit Status, Fix Lag)
+-- TAB 1: INFO (Thông tin)
 ------------------------------------------------------------
-local SettingTab = Win:AddTab("Cài Đặt")
+local InfoTab = Win:AddTab("Thông Tin")
 
-SettingTab:AddSection("Đánh Xa")
-if AttackNear then
-    SettingTab:AddToggle({
-        Name = "Auto Đánh Xa",
-        Description = "Đánh mọi quái trong tầm",
-        Default = false,
-        Callback = function(state)
-            if state then
-                local cfg = AttackNear.GetConfig()
-                AttackNear.Start({ Radius = cfg.Radius, Interval = cfg.Interval })
-                Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
-            else
-                AttackNear.Stop()
-                Win:Notify("Attack", "Đã tắt Auto Đánh Xa", 2)
-            end
-        end,
-    })
+InfoTab:AddSection("Thông Tin Script")
+InfoTab:AddLabel("MAINHUB - Blox Fruits")
+InfoTab:AddLabel("Phiên bản: 4.0.0")
+InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
+InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
 
-    SettingTab:AddSlider({
-        Name = "Bán Kính Đánh",
-        Min = 20, Max = 200, Default = 80,
-        Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
-    })
-
-    SettingTab:AddSection("Tốc Độ Đánh")
-    local attackSpeedPresets = {
-        { name = "Chậm (0.25s)", interval = 0.25 },
-        { name = "Vừa (0.15s)", interval = 0.15 },
-        { name = "Nhanh (0.08s)", interval = 0.08 },
-        { name = "Super Fast (0.04s)", interval = 0.04 },
-    }
-    for _, preset in ipairs(attackSpeedPresets) do
-        SettingTab:AddButton({
-            Name = preset.name,
-            Description = "Chọn tốc độ đánh " .. preset.name,
-            Callback = function()
-                AttackNear.SetConfig({ Interval = preset.interval })
-                if AutoFarm then
-                    AutoFarm.SetConfig({ Interval = preset.interval })
-                end
-                Win:Notify("Tốc Độ Đánh", "Đã đặt: " .. preset.name, 2)
-            end,
-        })
+InfoTab:AddSection("Thông Tin Người Chơi")
+local playerInfoLabel = InfoTab:AddLabel("Đang tải thông tin...")
+task.spawn(function()
+    while task.wait(2) do
+        local ok = pcall(function()
+            local lv = LP.Data and LP.Data.Level and LP.Data.Level.Value or 0
+            local beli = LP.Data and LP.Data.Beli and LP.Data.Beli.Value or 0
+            local frag = LP.Data and LP.Data.Fragments and LP.Data.Fragments.Value or 0
+            playerInfoLabel:SetText(string.format("Tên: %s | Cấp: %d | Beli: %d | Fragment: %d",
+                LP.Name, lv, beli, frag))
+        end)
+        if not ok then break end
     end
+end)
 
-    SettingTab:AddSection("Vũ Khí Đánh")
-    local weaponTypes = {"Melee", "Sword", "Gun", "Blox Fruit"}
-    for _, wtype in ipairs(weaponTypes) do
-        SettingTab:AddButton({
-            Name = "Trang bị: " .. wtype,
-            Description = "Chọn cầm " .. wtype .. " khi đánh",
-            Callback = function()
-                AttackNear.SetConfig({ WeaponType = wtype })
-                if AutoFarm then
-                    AutoFarm.SetConfig({ WeaponType = wtype })
-                end
-                Win:Notify("Vũ Khí", "Đã chọn: " .. wtype, 2)
-            end,
-        })
-    end
-else
-    SettingTab:AddLabel("Lỗi load attack.txt")
+InfoTab:AddSection("Trạng Thái Hoạt Động")
+local statusLabel = InfoTab:AddLabel("Sẵn sàng")
+local function updateStatus(text)
+    pcall(function() statusLabel:SetText(text) end)
 end
 
-SettingTab:AddSection("Trạng Thái Fruit")
-if AutoFruit then
-    local fruitStatusLabel = SettingTab:AddLabel({
-        Text = "Chưa bật theo dõi fruit",
-        Color = Color3.fromRGB(150, 155, 175),
-    })
-    AutoFruit.SetStatusLabel(fruitStatusLabel)
-
-    SettingTab:AddToggle({
-        Name = "Hiển Thị Fruit + Tọa Độ",
-        Description = "Hiện tên fruit và tọa độ X,Y,Z gần nhất trên map",
-        Default = false,
-        Callback = function(state)
-            AutoFruit.SetConfig({ ShowStatus = state })
-            if state then
-                if not AutoFruit.IsRunning() then
-                    AutoFruit.Start({ ShowStatus = true })
-                end
-            else
-                if not AutoFruit.GetConfig().AutoFly and not AutoFruit.GetConfig().AutoStore then
-                    AutoFruit.Stop()
-                end
-            end
-        end,
-    })
-else
-    SettingTab:AddLabel("Lỗi load fruit.txt")
-end
-
-SettingTab:AddSection("Fix Lag Cực Mạnh")
-SettingTab:AddToggle({
-    Name = "Bật Fix Lag Cực Mạnh",
-    Description = "Tắt bóng đổ, sương mù, hạt, đèn, hạ đồ họa tối đa để tăng FPS",
-    Default = false,
-    Callback = function(state)
-        if state then
-            applyMegaFixLag()
-            Win:Notify("Fix Lag", "Đã bật Fix Lag Cực Mạnh!", 2)
-        else
-            restoreFixLag()
-            Win:Notify("Fix Lag", "Đã tắt Fix Lag", 2)
-        end
-    end,
+InfoTab:AddButton({
+    Name = "Ẩn Menu",
+    Description = "Ẩn bảng điều khiển (bấm nút M để mở lại)",
+    Callback = function() Win:SetVisible(false) end,
 })
 
 ------------------------------------------------------------
--- TAB 2: AUTO FARM
+-- TAB 2: MAIN (Chức năng chính)
 ------------------------------------------------------------
-local FarmTab = Win:AddTab("Auto Farm")
-FarmTab:AddSection("Cày Cấp")
+local MainTab = Win:AddTab("Chính")
 
+MainTab:AddSection("Cày Cấp - Auto Farm Level")
 if AutoFarm then
-    FarmTab:AddToggle({
+    MainTab:AddToggle({
         Name = "Auto Farm Level",
         Description = "Tự nhận quest, bay tới quái, hoàn thành & nhận tiếp",
         Default = false,
@@ -259,70 +186,59 @@ if AutoFarm then
                 AutoFarm.Start({
                     AttackNear = AttackNear,
                     ShowDebug = false,
-                    FlySpeed = 130,
-                    HoverHeight = 12,
-                    AttackRadius = 35,
+                    FlySpeed = FarmFlySpeed,
+                    HoverHeight = FarmHover,
+                    AttackRadius = FarmRadius,
+                    WeaponType = CurrentWeapon,
                 })
+                updateStatus("Đang bật Auto Farm Level")
                 Win:Notify("Auto Farm", "Đã bật Auto Farm Level", 2)
             else
                 AutoFarm.Stop()
+                updateStatus("Đã tắt Auto Farm Level")
                 Win:Notify("Auto Farm", "Đã tắt Auto Farm Level", 2)
             end
         end,
     })
-    FarmTab:AddSlider({
-        Name = "Tốc Độ Bay",
-        Min = 50, Max = 250, Default = 130,
-        Callback = function(v) AutoFarm.SetConfig({ FlySpeed = v }) end,
-    })
-    FarmTab:AddSlider({
-        Name = "Độ Cao Lơ Lửng",
-        Min = 5, Max = 30, Default = 12,
-        Callback = function(v) AutoFarm.SetConfig({ HoverHeight = v }) end,
-    })
-    FarmTab:AddSlider({
-        Name = "Tầm Đánh Khi Farm",
+
+    -- Chọn vũ khí (thay cho dropdown vì NovaUI chưa có Dropdown)
+    MainTab:AddSection("Chọn Vũ Khí Khi Farm")
+    for _, wtype in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
+        MainTab:AddButton({
+            Name = "Vũ khí: " .. wtype,
+            Description = "Trang bị " .. wtype .. " khi farm/đánh",
+            Callback = function()
+                CurrentWeapon = wtype
+                if AutoFarm then AutoFarm.SetConfig({ WeaponType = wtype }) end
+                if AttackNear then AttackNear.SetConfig({ WeaponType = wtype }) end
+                updateStatus("Vũ khí: " .. wtype)
+                Win:Notify("Vũ Khí", "Đã chọn " .. wtype, 2)
+            end,
+        })
+    end
+
+    MainTab:AddSlider({
+        Name = "Khoảng Cách Farm",
         Min = 20, Max = 100, Default = 35,
-        Callback = function(v) AutoFarm.SetConfig({ AttackRadius = v }) end,
-    })
-else
-    FarmTab:AddLabel("Lỗi load autofam.txt")
-end
-
-------------------------------------------------------------
--- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats, ESP, Fruit)
-------------------------------------------------------------
-local UtilityTab = Win:AddTab("Tiện Ích")
-
-UtilityTab:AddSection("Gom Quái")
-if GomMob then
-    UtilityTab:AddToggle({
-        Name = "Gom Quái",
-        Description = "Kéo quái đúng tên quest lại 1 chỗ (bán kính toàn đảo)",
-        Default = false,
-        Callback = function(state)
-            if state then
-                GomMob.Start({ UseQuestName = true, Range = 9999, GatherRadius = 3, Interval = 0.2 })
-                Win:Notify("Gom Quái", "Đã bật Gom Quái (toàn đảo)", 2)
-            else
-                GomMob.Stop()
-                Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
-            end
+        Callback = function(v)
+            FarmRadius = v
+            if AutoFarm then AutoFarm.SetConfig({ AttackRadius = v }) end
         end,
     })
 else
-    UtilityTab:AddLabel("Lỗi load gomp.txt")
+    MainTab:AddLabel("Lỗi load autofam.txt")
 end
 
-UtilityTab:AddSection("Nhặt Rương")
+MainTab:AddSection("Cày Tiền")
 if AutoChest then
-    UtilityTab:AddToggle({
-        Name = "Rương Auto",
+    MainTab:AddToggle({
+        Name = "Auto Chest",
         Description = "Bay tới mở toàn bộ rương gần nhất",
         Default = false,
         Callback = function(state)
             if state then
                 AutoChest.Start({ FlySpeed = 140, Range = 3000 })
+                updateStatus("Đang bật Auto Chest")
                 Win:Notify("Auto Chest", "Đã bật Auto Chest", 2)
             else
                 AutoChest.Stop()
@@ -330,165 +246,43 @@ if AutoChest then
             end
         end,
     })
-    UtilityTab:AddSlider({
+    MainTab:AddSlider({
         Name = "Tốc Độ Bay Rương",
         Min = 80, Max = 250, Default = 140,
         Callback = function(v) AutoChest.SetConfig({ FlySpeed = v }) end,
     })
 else
-    UtilityTab:AddLabel("Lỗi load chest.txt")
+    MainTab:AddLabel("Lỗi load chest.txt")
 end
 
-UtilityTab:AddSection("Auto Cộng Chỉ Số (Stats)")
-if AutoStats then
-    local statTypes = {"Melee", "Defense", "Sword", "Gun", "Blox Fruit"}
-    for _, statName in ipairs(statTypes) do
-        UtilityTab:AddToggle({
-            Name = "Cộng: " .. statName,
-            Description = "Bật để cộng điểm vào " .. statName,
-            Default = false,
-            Callback = function(state)
-                AutoStats.SetStat(statName, state)
-            end,
-        })
-    end
-
-    UtilityTab:AddSlider({
-        Name = "Số Điểm Mỗi Lần (Liên tục)",
-        Min = 1, Max = 50, Default = 1,
-        Callback = function(v) AutoStats.SetConfig({ BatchSize = v }) end,
-    })
-
-    UtilityTab:AddToggle({
-        Name = "Auto Cộng Hết (Chia Đều)",
-        Description = "Cộng toàn bộ điểm hiện có chia đều cho các chỉ số đang bật",
+MainTab:AddSection("Nhiệm Vụ - Gom Quái")
+if GomMob then
+    MainTab:AddToggle({
+        Name = "Gom Quái",
+        Description = "Kéo quái đúng tên quest lại 1 chỗ",
         Default = false,
         Callback = function(state)
             if state then
-                AutoStats.Start({ Mode = "All" })
-                Win:Notify("Auto Stats", "Đang chia đều điểm cho các chỉ số đang bật", 2)
+                GomMob.Start({ UseQuestName = true, Range = 9999, GatherRadius = 3, Interval = 0.2 })
+                Win:Notify("Gom Quái", "Đã bật Gom Quái", 2)
             else
-                AutoStats.Stop()
+                GomMob.Stop()
+                Win:Notify("Gom Quái", "Đã tắt Gom Quái", 2)
             end
         end,
     })
-
-    UtilityTab:AddToggle({
-        Name = "Auto Cộng Liên Tục",
-        Description = "Khi có điểm mới, tự cộng lần lượt các chỉ số đang bật",
-        Default = false,
-        Callback = function(state)
-            if state then
-                AutoStats.Start({ Mode = "Continuous" })
-                Win:Notify("Auto Stats", "Đã bật cộng liên tục", 2)
-            else
-                AutoStats.Stop()
-                Win:Notify("Auto Stats", "Đã tắt cộng liên tục", 2)
-            end
-        end,
-    })
-
-    UtilityTab:AddSlider({
-        Name = "Tốc Độ Cộng (x0.01s)",
-        Min = 10, Max = 100, Default = 25,
-        Callback = function(v) AutoStats.SetConfig({ Delay = v / 100 }) end,
-    })
 else
-    UtilityTab:AddLabel("Lỗi load stats.txt")
+    MainTab:AddLabel("Lỗi load gomp.txt")
 end
 
-UtilityTab:AddSection("ESP (Hiển Thị)")
-if AutoESP then
-    local espFlags = {
-        Enemies = false, Chests = false, Fruits = false,
-        Players = false, Islands = false, Berries = false,
-    }
+------------------------------------------------------------
+-- TAB 3: ITEMS (Vật phẩm - Trái ác quỷ)
+------------------------------------------------------------
+local ItemsTab = Win:AddTab("Vật Phẩm")
 
-    local function applyEsp()
-        local anyOn = espFlags.Enemies or espFlags.Chests or espFlags.Fruits
-            or espFlags.Players or espFlags.Islands or espFlags.Berries
-
-        if anyOn then
-            local cfg = {
-                Active = true,
-                ShowEnemies = espFlags.Enemies,
-                ShowChests  = espFlags.Chests,
-                ShowFruits  = espFlags.Fruits,
-                ShowPlayers = espFlags.Players,
-                ShowIslands = espFlags.Islands,
-                ShowBerries = espFlags.Berries,
-            }
-            if AutoESP.IsRunning() then
-                AutoESP.SetConfig(cfg)
-            else
-                AutoESP.Start(cfg)
-            end
-        else
-            AutoESP.Stop()
-        end
-    end
-
-    UtilityTab:AddToggle({
-        Name = "Enemy ESP (Quái)",
-        Description = "Hiện tên, khoảng cách và thanh máu quái",
-        Default = false,
-        Callback = function(state) espFlags.Enemies = state; applyEsp() end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Chest ESP (Rương)",
-        Description = "Hiện tên & khoảng cách các rương",
-        Default = false,
-        Callback = function(state) espFlags.Chests = state; applyEsp() end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Fruit ESP (Trái ác quỷ)",
-        Description = "Hiện tên & khoảng cách trái ác quỷ",
-        Default = false,
-        Callback = function(state) espFlags.Fruits = state; applyEsp() end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Player ESP (Người chơi)",
-        Description = "Hiện tên, khoảng cách và thanh máu người chơi khác",
-        Default = false,
-        Callback = function(state) espFlags.Players = state; applyEsp() end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Island ESP (Đảo)",
-        Description = "Hiện tên & khoảng cách các đảo trong map",
-        Default = false,
-        Callback = function(state) espFlags.Islands = state; applyEsp() end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Berry ESP (Quả dại)",
-        Description = "Hiện tên & khoảng cách Apple/Pineapple/Banana/Berry",
-        Default = false,
-        Callback = function(state) espFlags.Berries = state; applyEsp() end,
-    })
-
-    UtilityTab:AddSlider({
-        Name = "Tầm Quét ESP",
-        Min = 200, Max = 3000, Default = 1500,
-        Callback = function(v) AutoESP.SetConfig({ MaxDistance = v }) end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Hiện Khoảng Cách",
-        Description = "Hiển thị số mét trên ESP",
-        Default = true,
-        Callback = function(state) AutoESP.SetConfig({ ShowDistance = state }) end,
-    })
-    UtilityTab:AddToggle({
-        Name = "Hiện Thanh Máu",
-        Description = "Hiển thị thanh máu cho quái & người chơi",
-        Default = true,
-        Callback = function(state) AutoESP.SetConfig({ ShowHealth = state }) end,
-    })
-else
-    UtilityTab:AddLabel("Lỗi load esp.txt")
-end
-
-UtilityTab:AddSection("Fruit")
+ItemsTab:AddSection("Trái Ác Quỷ")
 if AutoFruit then
-    UtilityTab:AddToggle({
+    ItemsTab:AddToggle({
         Name = "Auto Fly Fruits",
         Description = "Tự bay tới trái ác quỷ gần nhất",
         Default = false,
@@ -506,7 +300,7 @@ if AutoFruit then
         end,
     })
 
-    UtilityTab:AddToggle({
+    ItemsTab:AddToggle({
         Name = "Auto Store Fruit",
         Description = "Tự mở kho lưu trữ khi đứng gần trái",
         Default = false,
@@ -524,7 +318,7 @@ if AutoFruit then
         end,
     })
 
-    UtilityTab:AddToggle({
+    ItemsTab:AddToggle({
         Name = "Random Fruit",
         Description = "Chọn ngẫu nhiên 1 trái trên map để bay tới",
         Default = false,
@@ -533,23 +327,106 @@ if AutoFruit then
         end,
     })
 
-    UtilityTab:AddSlider({
+    ItemsTab:AddSlider({
         Name = "Tốc Độ Bay Fruit",
         Min = 60, Max = 250, Default = 120,
         Callback = function(v) AutoFruit.SetConfig({ FlySpeed = v }) end,
     })
 
-    UtilityTab:AddSlider({
+    ItemsTab:AddSlider({
         Name = "Tầm Quét Fruit",
         Min = 200, Max = 3000, Default = 1500,
         Callback = function(v) AutoFruit.SetConfig({ ScanRange = v }) end,
     })
 else
-    UtilityTab:AddLabel("Lỗi load fruit.txt")
+    ItemsTab:AddLabel("Lỗi load fruit.txt")
+end
+
+ItemsTab:AddSection("Kiếm / Súng / Nguyên Liệu")
+ItemsTab:AddLabel("Chưa có module - sẽ cập nhật sau")
+
+------------------------------------------------------------
+-- TAB 4: SEA EVENT (Sự kiện biển)
+------------------------------------------------------------
+local EventTab = Win:AddTab("Sự Kiện Biển")
+EventTab:AddSection("Sự Kiện Biển")
+EventTab:AddLabel("Auto Sea Event: Chưa hỗ trợ")
+EventTab:AddLabel("Auto Ship: Chưa hỗ trợ")
+EventTab:AddLabel("Auto Leviathan: Chưa hỗ trợ")
+
+------------------------------------------------------------
+-- TAB 5: RAID (Đột kích)
+------------------------------------------------------------
+local RaidTab = Win:AddTab("Đột Kích")
+RaidTab:AddSection("Đột Kích")
+RaidTab:AddLabel("Auto Raid: Chưa hỗ trợ")
+RaidTab:AddLabel("Chọn loại Raid: Chưa hỗ trợ")
+RaidTab:AddLabel("Auto Awaken: Chưa hỗ trợ")
+
+------------------------------------------------------------
+-- TAB 6: STATS (Chỉ số)
+------------------------------------------------------------
+local StatsTab = Win:AddTab("Chỉ Số")
+StatsTab:AddSection("Auto Cộng Chỉ Số")
+
+if AutoStats then
+    for _, statName in ipairs({"Melee", "Defense", "Sword", "Blox Fruit"}) do
+        StatsTab:AddToggle({
+            Name = "Auto " .. statName,
+            Description = "Bật để cộng điểm vào " .. statName,
+            Default = false,
+            Callback = function(state)
+                AutoStats.SetStat(statName, state)
+            end,
+        })
+    end
+
+    StatsTab:AddSlider({
+        Name = "Số Điểm Mỗi Lần (Liên tục)",
+        Min = 1, Max = 50, Default = 1,
+        Callback = function(v) AutoStats.SetConfig({ BatchSize = v }) end,
+    })
+
+    StatsTab:AddToggle({
+        Name = "Auto Cộng Hết (Chia Đều)",
+        Description = "Cộng toàn bộ điểm hiện có chia đều cho các chỉ số đang bật",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoStats.Start({ Mode = "All" })
+                Win:Notify("Auto Stats", "Đang chia đều điểm cho các chỉ số đang bật", 2)
+            else
+                AutoStats.Stop()
+            end
+        end,
+    })
+
+    StatsTab:AddToggle({
+        Name = "Auto Cộng Liên Tục",
+        Description = "Khi có điểm mới, tự cộng lần lượt các chỉ số đang bật",
+        Default = false,
+        Callback = function(state)
+            if state then
+                AutoStats.Start({ Mode = "Continuous" })
+                Win:Notify("Auto Stats", "Đã bật cộng liên tục", 2)
+            else
+                AutoStats.Stop()
+                Win:Notify("Auto Stats", "Đã tắt cộng liên tục", 2)
+            end
+        end,
+    })
+
+    StatsTab:AddSlider({
+        Name = "Tốc Độ Cộng (x0.01s)",
+        Min = 10, Max = 100, Default = 25,
+        Callback = function(v) AutoStats.SetConfig({ Delay = v / 100 }) end,
+    })
+else
+    StatsTab:AddLabel("Lỗi load stats.txt")
 end
 
 ------------------------------------------------------------
--- TAB 4: DỊCH CHUYỂN
+-- TAB 7: TELEPORT (Dịch chuyển)
 ------------------------------------------------------------
 local TeleTab = Win:AddTab("Dịch Chuyển")
 local selectedIsland = nil
@@ -642,7 +519,7 @@ if Teleport then
         end)
     end
 
-    TeleTab:AddSection("Chọn Đảo & Bay Tới")
+    TeleTab:AddSection("Đảo (Sea 1)")
     selectedLabel = TeleTab:AddLabel({
         Text = "Chưa chọn đảo nào",
         Color = Color3.fromRGB(150, 155, 175),
@@ -683,20 +560,184 @@ else
     TeleTab:AddLabel("Lỗi load teleport.txt")
 end
 
-------------------------------------------------------------
--- TAB 5: THÔNG TIN
-------------------------------------------------------------
-local InfoTab = Win:AddTab("Thông Tin")
-InfoTab:AddLabel("MAINHUB - Blox Fruit")
-InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
-InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
-InfoTab:AddLabel("Kéo thanh tiêu đề để di chuyển menu")
+TeleTab:AddSection("NPC / Người Chơi / Tọa Độ Tùy Chỉnh")
+TeleTab:AddLabel("NPC: Chưa hỗ trợ")
+TeleTab:AddLabel("Người chơi: Chưa hỗ trợ")
+TeleTab:AddLabel("Tọa độ tùy chỉnh: Chưa hỗ trợ")
 
-InfoTab:AddButton({
-    Name = "Ẩn Menu",
-    Description = "Ẩn bảng điều khiển (bấm nút M để mở lại)",
-    Callback = function() Win:SetVisible(false) end,
+------------------------------------------------------------
+-- TAB 8: VISUAL (Hiển thị - ESP)
+------------------------------------------------------------
+local VisualTab = Win:AddTab("Hiển Thị")
+
+VisualTab:AddSection("ESP")
+if AutoESP then
+    local espFlags = {
+        Enemies = false, Chests = false, Fruits = false,
+        Players = false, Islands = false, Berries = false,
+    }
+
+    local function applyEsp()
+        local anyOn = espFlags.Enemies or espFlags.Chests or espFlags.Fruits
+            or espFlags.Players or espFlags.Islands or espFlags.Berries
+
+        if anyOn then
+            local cfg = {
+                Active = true,
+                ShowEnemies = espFlags.Enemies,
+                ShowChests  = espFlags.Chests,
+                ShowFruits  = espFlags.Fruits,
+                ShowPlayers = espFlags.Players,
+                ShowIslands = espFlags.Islands,
+                ShowBerries = espFlags.Berries,
+            }
+            if AutoESP.IsRunning() then
+                AutoESP.SetConfig(cfg)
+            else
+                AutoESP.Start(cfg)
+            end
+        else
+            AutoESP.Stop()
+        end
+    end
+
+    VisualTab:AddToggle({
+        Name = "ESP Player",
+        Description = "Hiện tên, khoảng cách và thanh máu người chơi khác",
+        Default = false,
+        Callback = function(state) espFlags.Players = state; applyEsp() end,
+    })
+    VisualTab:AddToggle({
+        Name = "ESP Quái (Enemy)",
+        Description = "Hiện tên, khoảng cách và thanh máu quái",
+        Default = false,
+        Callback = function(state) espFlags.Enemies = state; applyEsp() end,
+    })
+    VisualTab:AddToggle({
+        Name = "ESP Rương (Chest)",
+        Description = "Hiện tên & khoảng cách các rương",
+        Default = false,
+        Callback = function(state) espFlags.Chests = state; applyEsp() end,
+    })
+    VisualTab:AddToggle({
+        Name = "Hiển Thị Trái Ác Quỷ",
+        Description = "Hiện tên & khoảng cách trái ác quỷ",
+        Default = false,
+        Callback = function(state) espFlags.Fruits = state; applyEsp() end,
+    })
+    VisualTab:AddToggle({
+        Name = "ESP Đảo (Island)",
+        Description = "Hiện tên & khoảng cách các đảo trong map",
+        Default = false,
+        Callback = function(state) espFlags.Islands = state; applyEsp() end,
+    })
+    VisualTab:AddToggle({
+        Name = "ESP Quả Dại (Berry)",
+        Description = "Hiện tên & khoảng cách Apple/Pineapple/Banana/Berry",
+        Default = false,
+        Callback = function(state) espFlags.Berries = state; applyEsp() end,
+    })
+
+    VisualTab:AddSlider({
+        Name = "Tầm Quét ESP",
+        Min = 200, Max = 3000, Default = 1500,
+        Callback = function(v) AutoESP.SetConfig({ MaxDistance = v }) end,
+    })
+    VisualTab:AddToggle({
+        Name = "Hiện Khoảng Cách",
+        Description = "Hiển thị số mét trên ESP",
+        Default = true,
+        Callback = function(state) AutoESP.SetConfig({ ShowDistance = state }) end,
+    })
+    VisualTab:AddToggle({
+        Name = "Hiện Thanh Máu",
+        Description = "Hiển thị thanh máu cho quái & người chơi",
+        Default = true,
+        Callback = function(state) AutoESP.SetConfig({ ShowHealth = state }) end,
+    })
+else
+    VisualTab:AddLabel("Lỗi load esp.txt")
+end
+
+------------------------------------------------------------
+-- TAB 9: SETTINGS (Cài đặt - Attack, Tốc độ, Fix Lag)
+------------------------------------------------------------
+local SettingTab = Win:AddTab("Cài Đặt")
+
+SettingTab:AddSection("Đánh Xa")
+if AttackNear then
+    SettingTab:AddToggle({
+        Name = "Auto Đánh Xa",
+        Description = "Đánh mọi quái trong tầm",
+        Default = false,
+        Callback = function(state)
+            if state then
+                local cfg = AttackNear.GetConfig()
+                AttackNear.Start({ Radius = cfg.Radius, Interval = cfg.Interval })
+                Win:Notify("Attack", "Đã bật Auto Đánh Xa", 2)
+            else
+                AttackNear.Stop()
+                Win:Notify("Attack", "Đã tắt Auto Đánh Xa", 2)
+            end
+        end,
+    })
+
+    SettingTab:AddSlider({
+        Name = "Bán Kính Đánh",
+        Min = 20, Max = 200, Default = 80,
+        Callback = function(v) AttackNear.SetConfig({ Radius = v }) end,
+    })
+
+    SettingTab:AddSection("Tốc Độ Đánh")
+    local attackSpeedPresets = {
+        { name = "Chậm (0.25s)", interval = 0.25 },
+        { name = "Vừa (0.15s)", interval = 0.15 },
+        { name = "Nhanh (0.08s)", interval = 0.08 },
+        { name = "Super Fast (0.04s)", interval = 0.04 },
+    }
+    for _, preset in ipairs(attackSpeedPresets) do
+        SettingTab:AddButton({
+            Name = preset.name,
+            Description = "Chọn tốc độ đánh " .. preset.name,
+            Callback = function()
+                AttackNear.SetConfig({ Interval = preset.interval })
+                if AutoFarm then AutoFarm.SetConfig({ Interval = preset.interval }) end
+                Win:Notify("Tốc Độ Đánh", "Đã đặt: " .. preset.name, 2)
+            end,
+        })
+    end
+else
+    SettingTab:AddLabel("Lỗi load attack.txt")
+end
+
+SettingTab:AddSection("Fix Lag Cực Mạnh")
+SettingTab:AddToggle({
+    Name = "Bật Fix Lag Cực Mạnh",
+    Description = "Tắt bóng đổ, sương mù, hạt, đèn, hạ đồ họa tối đa để tăng FPS",
+    Default = false,
+    Callback = function(state)
+        if state then
+            applyMegaFixLag()
+            Win:Notify("Fix Lag", "Đã bật Fix Lag Cực Mạnh!", 2)
+        else
+            restoreFixLag()
+            Win:Notify("Fix Lag", "Đã tắt Fix Lag", 2)
+        end
+    end,
 })
+
+SettingTab:AddSection("Lưu / Tải Cấu Hình")
+SettingTab:AddLabel("Tính năng lưu/tải cấu hình: Chưa hỗ trợ")
+SettingTab:AddLabel("Phím tắt: RightShift để ẩn/hiện menu")
+
+------------------------------------------------------------
+-- TAB 10: MISC (Khác)
+------------------------------------------------------------
+local MiscTab = Win:AddTab("Khác")
+
+MiscTab:AddSection("Tiện Ích Khác")
+MiscTab:AddLabel("Rejoin / Server Hop / Anti AFK: Chưa hỗ trợ")
+MiscTab:AddLabel("Discord: Chưa có link")
 
 ------------------------------------------------------------
 -- CLEANUP
@@ -714,4 +755,4 @@ _G.MAINHUB_STOP = function()
     pcall(function() Win:Destroy() end)
 end
 
-Win:Notify("MAINHUB", "Đã tải menu thành công!", 3)
+Win:Notify("MAINHUB", "Đã tải menu 10 tab thành công!", 3)
