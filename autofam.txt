@@ -1,7 +1,8 @@
 -- ============================================================
--- MAINHUB - AUTO FARM LEVEL
+-- MAINHUB - AUTO FARM LEVEL (SEA 1 - SONG NGỮ VIỆT/ANH)
 -- File: autofam.txt
--- Version: 10.1.0
+-- Version: 11.0.0
+-- Hỗ trợ: Lv 1 → 700 (Sea 1) + tên Việt chuẩn 100%
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,14 +17,15 @@ local PG = LP:WaitForChild("PlayerGui")
 local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
 
 local Config = {
-    AttackRadius = 35,
-    Interval = 0.08,
-    FlySpeed = 130,
-    HoverHeight = 12,
-    MaxFails = 20,
-    ShowDebug = false,
-    AttackNear = nil,
+    AttackRadius  = 35,
+    Interval      = 0.08,
+    FlySpeed      = 130,
+    HoverHeight   = 12,
+    MaxFails      = 20,
+    ShowDebug     = false,
+    AttackNear    = nil,
     AcceptTimeout = 2.5,
+    WeaponType    = "Melee",
 }
 
 local AttackModule = Config.AttackNear or _G.ATTACKNEAR or _G.AttackNear
@@ -103,35 +105,35 @@ local function dlog(msg, important)
 end
 
 -- ============================================================
--- TÊN QUÁI VIỆT - ANH
+-- BẢNG MAP TÊN QUÁI VIỆT <-> ANH (SEA 1 ĐẦY ĐỦ 1 → 700)
 -- ============================================================
 local VN_MOB_MAP = {
-    ["Bandit"]              = {"Cướp", "Tên cướp"},
-    ["Monkey"]              = {"Khỉ"},
-    ["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
-    ["Pirate"]              = {"Hải tặc", "Cướp biển"},
-    ["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
-    ["Desert Bandit"]       = {"Cướp sa mạc"},
-    ["Desert Officer"]      = {"Sĩ quan sa mạc"},
-    ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
-    ["Snowman"]             = {"Người tuyết"},
-    ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
-    ["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây"},
-    ["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
-    ["Prisoner"]            = {"Tù nhân"},
-    ["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm"},
-    ["Toga Warrior"]        = {"Chiến binh Toga"},
-    ["Gladiator"]           = {"Đấu sĩ"},
-    ["Military Soldier"]    = {"Lính quân đội", "Binh lính"},
-    ["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp"},
-    ["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh"},
-    ["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công"},
-    ["God's Guard"]         = {"Vệ binh thần", "Lính gác thần"},
-    ["Shanda"]              = {"Shanda"},
-    ["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia"},
-    ["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
-    ["Galley Pirate"]       = {"Hải tặc Galley"},
-    ["Galley Captain"]      = {"Thuyền trưởng Galley"},
+    ["Bandit"]              = {"Cướp", "Tên cướp", "Cướp biển", "Tên Cướp"},
+    ["Monkey"]              = {"Khỉ", "Con Khỉ"},
+    ["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi", "Khỉ Đột Lớn"},
+    ["Pirate"]              = {"Hải tặc", "Cướp biển", "Hải Tặc", "Cướp Biển"},
+    ["Brute"]               = {"Kẻ hung bạo", "Côn đồ", "Kẻ Hung Bạo", "Côn Đồ"},
+    ["Desert Bandit"]       = {"Cướp sa mạc", "Cướp Sa Mạc", "Tên Cướp Sa Mạc", "Cướp xa mạc"},
+    ["Desert Officer"]      = {"Ủy Viên Sa Mạc", "Ủy viên sa mạc", "Sĩ quan sa mạc", "Sĩ Quan Sa Mạc", "Ủy Viên Xa Mạc"},
+    ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng", "Cướp Tuyết", "Cướp Băng", "Tên Cướp Tuyết"},
+    ["Snowman"]             = {"Người tuyết", "Người Tuyết", "Người Băng"},
+    ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân", "Hạ Sĩ Quan", "Hạ Sĩ Quan Hải Quân"},
+    ["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây", "Cướp Trời", "Cướp Trên Mây"},
+    ["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối", "Chúa Tể Bóng Tối", "Bậc Thầy Bóng Tối"},
+    ["Prisoner"]            = {"Tù nhân", "Tù Nhân", "Phạm nhân"},
+    ["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm", "Tù Nhân Nguy Hiểm", "Phạm nhân nguy hiểm"},
+    ["Toga Warrior"]        = {"Chiến binh Toga", "Chiến Binh Toga", "Chiến binh La Mã"},
+    ["Gladiator"]           = {"Đấu sĩ", "Đấu Sĩ", "Võ sĩ giác đấu"},
+    ["Military Soldier"]    = {"Lính quân đội", "Binh lính", "Lính Quân Đội", "Binh Lính"},
+    ["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp", "Gián Điệp Quân Đội", "Gián Điệp"},
+    ["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh", "Chiến Binh Người Cá", "Người Cá Chiến Binh"},
+    ["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công", "Đặc Công Người Cá", "Người Cá Đặc Công"},
+    ["God's Guard"]         = {"Vệ binh thần", "Lính gác thần", "Vệ Binh Thần", "Lính Gác Thần"},
+    ["Shanda"]              = {"Shanda", "Shanda Chiến Binh"},
+    ["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia", "Đội Hoàng Gia", "Biệt Đội Hoàng Gia"},
+    ["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia", "Lính Hoàng Gia", "Binh Sĩ Hoàng Gia"},
+    ["Galley Pirate"]       = {"Hải tặc Galley", "Hải Tặc Galley", "Cướp Galley"},
+    ["Galley Captain"]      = {"Thuyền trưởng Galley", "Thuyền Trưởng Galley", "Đội trưởng Galley"},
 }
 
 local BOSS_WORDS = {
@@ -152,35 +154,35 @@ local function isBossName(name)
 end
 
 -- ============================================================
--- QUEST DATA SEA 1
+-- BẢNG QUEST SEA 1 (1 → 699)
 -- ============================================================
 local Quests = {
-    { min=1,   max=9,   name="BanditQuest1",   lv=1, mob="Bandit",             npc=Vector3.new(1060.94, 16.46, 1547.78),    mobPos=Vector3.new(1038.55, 41.30, 1576.51) },
-    { min=10,  max=14,  name="JungleQuest",    lv=1, mob="Monkey",             npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1448.14, 50.85, 63.61) },
-    { min=15,  max=29,  name="JungleQuest",    lv=2, mob="Gorilla",            npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1142.65, 40.46, -515.39) },
-    { min=30,  max=39,  name="BuggyQuest1",    lv=1, mob="Pirate",             npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1201.09, 40.63, 3857.60) },
-    { min=40,  max=59,  name="BuggyQuest1",    lv=2, mob="Brute",              npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1387.53, 24.59, 4100.96) },
-    { min=60,  max=74,  name="DesertQuest",    lv=1, mob="Desert Bandit",      npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(985.00, 16.11, 4417.91) },
-    { min=75,  max=89,  name="DesertQuest",    lv=2, mob="Desert Officer",     npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(1547.15, 14.45, 4381.80) },
-    { min=90,  max=99,  name="SnowQuest",      lv=1, mob="Snow Bandit",        npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1356.30, 105.77, -1328.24) },
-    { min=100, max=119, name="SnowQuest",      lv=2, mob="Snowman",            npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1218.80, 138.01, -1488.03) },
-    { min=120, max=149, name="MarineQuest2",   lv=1, mob="Chief Petty Officer",npc=Vector3.new(-5035.50, 28.68, 4324.18),   mobPos=Vector3.new(-4931.16, 65.79, 4121.84) },
-    { min=150, max=174, name="SkyQuest",       lv=1, mob="Sky Bandit",         npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-4955.64, 365.46, -2908.19) },
-    { min=175, max=189, name="SkyQuest",       lv=2, mob="Dark Master",        npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-5148.17, 439.05, -2332.96) },
-    { min=190, max=209, name="PrisonerQuest",  lv=1, mob="Prisoner",           npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(4937.32, 0.33, 649.57) },
-    { min=210, max=249, name="PrisonerQuest",  lv=2, mob="Dangerous Prisoner", npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(5099.66, 0.35, 1055.76) },
-    { min=250, max=274, name="ColosseumQuest", lv=1, mob="Toga Warrior",       npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1872.52, 49.08, -2913.81) },
-    { min=275, max=299, name="ColosseumQuest", lv=2, mob="Gladiator",          npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1521.37, 81.20, -3066.31) },
-    { min=300, max=324, name="MagmaQuest",     lv=1, mob="Military Soldier",   npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5369.00, 61.24, 8556.49) },
-    { min=325, max=374, name="MagmaQuest",     lv=2, mob="Military Spy",       npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5787.00, 75.83, 8651.70) },
-    { min=375, max=399, name="FishmanQuest",   lv=1, mob="Fishman Warrior",    npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(60844.11, 98.46, 1298.40), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
-    { min=400, max=449, name="FishmanQuest",   lv=2, mob="Fishman Commando",   npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(61738.40, 64.21, 1433.84), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
-    { min=450, max=474, name="SkyExp1Quest",   lv=1, mob="God's Guard",        npc=Vector3.new(-4721.86, 845.30, -1953.85), mobPos=Vector3.new(-4628.05, 866.93, -1931.24), entrance=Vector3.new(-4607.82, 872.54, -1667.56) },
-    { min=475, max=524, name="SkyExp1Quest",   lv=2, mob="Shanda",             npc=Vector3.new(-7863.16, 5545.52, -378.42), mobPos=Vector3.new(-7685.15, 5601.08, -441.39), entrance=Vector3.new(-7894.62, 5547.14, -380.29) },
-    { min=525, max=549, name="SkyExp2Quest",   lv=1, mob="Royal Squad",        npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7654.25, 5637.11, -1407.76) },
-    { min=550, max=624, name="SkyExp2Quest",   lv=2, mob="Royal Soldier",      npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7760.41, 5679.91, -1884.81) },
-    { min=625, max=649, name="FountainQuest",  lv=1, mob="Galley Pirate",      npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5557.17, 152.33, 3998.78) },
-    { min=650, max=699, name="FountainQuest",  lv=2, mob="Galley Captain",     npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5677.68, 92.79, 4966.63) },
+    { min=1,   max=9,   name="BanditQuest1",   lv=1, mob="Bandit",              npc=Vector3.new(1060.94, 16.46, 1547.78),    mobPos=Vector3.new(1038.55, 41.30, 1576.51) },
+    { min=10,  max=14,  name="JungleQuest",    lv=1, mob="Monkey",              npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1448.14, 50.85, 63.61) },
+    { min=15,  max=29,  name="JungleQuest",    lv=2, mob="Gorilla",             npc=Vector3.new(-1601.66, 36.85, 153.39),    mobPos=Vector3.new(-1142.65, 40.46, -515.39) },
+    { min=30,  max=39,  name="BuggyQuest1",    lv=1, mob="Pirate",              npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1201.09, 40.63, 3857.60) },
+    { min=40,  max=59,  name="BuggyQuest1",    lv=2, mob="Brute",               npc=Vector3.new(-1140.18, 4.75, 3827.41),    mobPos=Vector3.new(-1387.53, 24.59, 4100.96) },
+    { min=60,  max=74,  name="DesertQuest",    lv=1, mob="Desert Bandit",       npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(985.00, 16.11, 4417.91) },
+    { min=75,  max=89,  name="DesertQuest",    lv=2, mob="Desert Officer",      npc=Vector3.new(896.52, 6.44, 4390.15),      mobPos=Vector3.new(1547.15, 14.45, 4381.80) },
+    { min=90,  max=99,  name="SnowQuest",      lv=1, mob="Snow Bandit",         npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1356.30, 105.77, -1328.24) },
+    { min=100, max=119, name="SnowQuest",      lv=2, mob="Snowman",             npc=Vector3.new(1386.81, 87.27, -1298.36),   mobPos=Vector3.new(1218.80, 138.01, -1488.03) },
+    { min=120, max=149, name="MarineQuest2",   lv=1, mob="Chief Petty Officer", npc=Vector3.new(-5035.50, 28.68, 4324.18),   mobPos=Vector3.new(-4931.16, 65.79, 4121.84) },
+    { min=150, max=174, name="SkyQuest",       lv=1, mob="Sky Bandit",          npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-4955.64, 365.46, -2908.19) },
+    { min=175, max=189, name="SkyQuest",       lv=2, mob="Dark Master",         npc=Vector3.new(-4842.14, 717.70, -2623.05), mobPos=Vector3.new(-5148.17, 439.05, -2332.96) },
+    { min=190, max=209, name="PrisonerQuest",  lv=1, mob="Prisoner",            npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(4937.32, 0.33, 649.57) },
+    { min=210, max=249, name="PrisonerQuest",  lv=2, mob="Dangerous Prisoner",  npc=Vector3.new(5310.61, 0.35, 474.95),      mobPos=Vector3.new(5099.66, 0.35, 1055.76) },
+    { min=250, max=274, name="ColosseumQuest", lv=1, mob="Toga Warrior",        npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1872.52, 49.08, -2913.81) },
+    { min=275, max=299, name="ColosseumQuest", lv=2, mob="Gladiator",           npc=Vector3.new(-1577.79, 7.42, -2984.48),   mobPos=Vector3.new(-1521.37, 81.20, -3066.31) },
+    { min=300, max=324, name="MagmaQuest",     lv=1, mob="Military Soldier",    npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5369.00, 61.24, 8556.49) },
+    { min=325, max=374, name="MagmaQuest",     lv=2, mob="Military Spy",        npc=Vector3.new(-5316.12, 12.26, 8517.00),   mobPos=Vector3.new(-5787.00, 75.83, 8651.70) },
+    { min=375, max=399, name="FishmanQuest",   lv=1, mob="Fishman Warrior",     npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(60844.11, 98.46, 1298.40), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
+    { min=400, max=449, name="FishmanQuest",   lv=2, mob="Fishman Commando",    npc=Vector3.new(61122.65, 18.50, 1569.40),   mobPos=Vector3.new(61738.40, 64.21, 1433.84), entrance=Vector3.new(61163.85, 11.68, 1819.78) },
+    { min=450, max=474, name="SkyExp1Quest",   lv=1, mob="God's Guard",         npc=Vector3.new(-4721.86, 845.30, -1953.85), mobPos=Vector3.new(-4628.05, 866.93, -1931.24), entrance=Vector3.new(-4607.82, 872.54, -1667.56) },
+    { min=475, max=524, name="SkyExp1Quest",   lv=2, mob="Shanda",              npc=Vector3.new(-7863.16, 5545.52, -378.42), mobPos=Vector3.new(-7685.15, 5601.08, -441.39), entrance=Vector3.new(-7894.62, 5547.14, -380.29) },
+    { min=525, max=549, name="SkyExp2Quest",   lv=1, mob="Royal Squad",         npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7654.25, 5637.11, -1407.76) },
+    { min=550, max=624, name="SkyExp2Quest",   lv=2, mob="Royal Soldier",       npc=Vector3.new(-7903.38, 5635.99, -1410.92), mobPos=Vector3.new(-7760.41, 5679.91, -1884.81) },
+    { min=625, max=649, name="FountainQuest",  lv=1, mob="Galley Pirate",       npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5557.17, 152.33, 3998.78) },
+    { min=650, max=699, name="FountainQuest",  lv=2, mob="Galley Captain",      npc=Vector3.new(5258.28, 38.53, 4050.04),    mobPos=Vector3.new(5677.68, 92.79, 4966.63) },
 }
 table.sort(Quests, function(a, b) return a.min < b.min end)
 
@@ -246,9 +248,7 @@ local function isInChat(inst)
     local p = inst
     while p and p ~= PG do
         local n = string.lower(p.Name)
-        if string.find(n, "chat", 1, true) then
-            return true
-        end
+        if string.find(n, "chat", 1, true) then return true end
         p = p.Parent
     end
     return false
@@ -413,6 +413,7 @@ local function startAttackModule()
             Interval = Config.Interval,
             AutoEquip = true,
             AutoHaki = true,
+            WeaponType = Config.WeaponType,
         })
         if not AttackModule.IsRunning() then
             AttackModule.Start()
