@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - MENU CHÍNH (NovaUI)
 -- File: menu.txt
--- Version: 3.0.0 (ESP fixed, Weapon picker, 4 speeds, Fix Lag)
+-- Version: 3.1.0 (Full 8 features + Fruit + Fix Lag)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -33,6 +33,7 @@ local GomMob     = safeLoad(BASE_URL .. "gomp.txt", "gomp.txt")
 local AutoChest  = safeLoad(BASE_URL .. "chest.txt", "chest.txt")
 local AutoStats  = safeLoad(BASE_URL .. "stats.txt", "stats.txt")
 local AutoESP    = safeLoad(BASE_URL .. "esp.txt", "esp.txt")
+local AutoFruit  = safeLoad(BASE_URL .. "fruit.txt", "fruit.txt")
 
 if not NovaUI then
     warn("[MAINHUB] Không load được NovaUI -> dừng.")
@@ -129,7 +130,7 @@ local function restoreFixLag()
 end
 
 ------------------------------------------------------------
--- TAB 1: CÀI ĐẶT (Attack, Speed, Weapon, Fix Lag)
+-- TAB 1: CÀI ĐẶT (Attack, Speed, Weapon, Fruit Status, Fix Lag)
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
 
@@ -197,6 +198,35 @@ else
     SettingTab:AddLabel("Lỗi load attack.txt")
 end
 
+SettingTab:AddSection("Trạng Thái Fruit")
+if AutoFruit then
+    local fruitStatusLabel = SettingTab:AddLabel({
+        Text = "Chưa bật theo dõi fruit",
+        Color = Color3.fromRGB(150, 155, 175),
+    })
+    AutoFruit.SetStatusLabel(fruitStatusLabel)
+
+    SettingTab:AddToggle({
+        Name = "Hiển Thị Fruit + Tọa Độ",
+        Description = "Hiện tên fruit và tọa độ X,Y,Z gần nhất trên map",
+        Default = false,
+        Callback = function(state)
+            AutoFruit.SetConfig({ ShowStatus = state })
+            if state then
+                if not AutoFruit.IsRunning() then
+                    AutoFruit.Start({ ShowStatus = true })
+                end
+            else
+                if not AutoFruit.GetConfig().AutoFly and not AutoFruit.GetConfig().AutoStore then
+                    AutoFruit.Stop()
+                end
+            end
+        end,
+    })
+else
+    SettingTab:AddLabel("Lỗi load fruit.txt")
+end
+
 SettingTab:AddSection("Fix Lag Cực Mạnh")
 SettingTab:AddToggle({
     Name = "Bật Fix Lag Cực Mạnh",
@@ -260,7 +290,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats, ESP)
+-- TAB 3: TIỆN ÍCH (Gom Quái, Chest, Stats, ESP, Fruit)
 ------------------------------------------------------------
 local UtilityTab = Win:AddTab("Tiện Ích")
 
@@ -367,9 +397,6 @@ else
     UtilityTab:AddLabel("Lỗi load stats.txt")
 end
 
-------------------------------------------------------------
--- ESP (Bật Toggle nào là chạy ngay)
-------------------------------------------------------------
 UtilityTab:AddSection("ESP (Hiển Thị)")
 if AutoESP then
     local espFlags = {
@@ -457,6 +484,68 @@ if AutoESP then
     })
 else
     UtilityTab:AddLabel("Lỗi load esp.txt")
+end
+
+UtilityTab:AddSection("Fruit")
+if AutoFruit then
+    UtilityTab:AddToggle({
+        Name = "Auto Fly Fruits",
+        Description = "Tự bay tới trái ác quỷ gần nhất",
+        Default = false,
+        Callback = function(state)
+            AutoFruit.SetConfig({ AutoFly = state })
+            if state then
+                if not AutoFruit.IsRunning() then
+                    AutoFruit.Start({ AutoFly = true })
+                end
+            else
+                if not AutoFruit.GetConfig().ShowStatus and not AutoFruit.GetConfig().AutoStore then
+                    AutoFruit.Stop()
+                end
+            end
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Auto Store Fruit",
+        Description = "Tự mở kho lưu trữ khi đứng gần trái",
+        Default = false,
+        Callback = function(state)
+            AutoFruit.SetConfig({ AutoStore = state })
+            if state then
+                if not AutoFruit.IsRunning() then
+                    AutoFruit.Start({ AutoStore = true })
+                end
+            else
+                if not AutoFruit.GetConfig().ShowStatus and not AutoFruit.GetConfig().AutoFly then
+                    AutoFruit.Stop()
+                end
+            end
+        end,
+    })
+
+    UtilityTab:AddToggle({
+        Name = "Random Fruit",
+        Description = "Chọn ngẫu nhiên 1 trái trên map để bay tới",
+        Default = false,
+        Callback = function(state)
+            AutoFruit.SetConfig({ RandomFruit = state })
+        end,
+    })
+
+    UtilityTab:AddSlider({
+        Name = "Tốc Độ Bay Fruit",
+        Min = 60, Max = 250, Default = 120,
+        Callback = function(v) AutoFruit.SetConfig({ FlySpeed = v }) end,
+    })
+
+    UtilityTab:AddSlider({
+        Name = "Tầm Quét Fruit",
+        Min = 200, Max = 3000, Default = 1500,
+        Callback = function(v) AutoFruit.SetConfig({ ScanRange = v }) end,
+    })
+else
+    UtilityTab:AddLabel("Lỗi load fruit.txt")
 end
 
 ------------------------------------------------------------
@@ -621,6 +710,7 @@ _G.MAINHUB_STOP = function()
     pcall(function() if AutoChest then AutoChest.Stop() end end)
     pcall(function() if AutoStats then AutoStats.Stop() end end)
     pcall(function() if AutoESP then AutoESP.Stop() end end)
+    pcall(function() if AutoFruit then AutoFruit.Stop() end end)
     pcall(function() Win:Destroy() end)
 end
 
