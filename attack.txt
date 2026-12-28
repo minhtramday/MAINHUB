@@ -1,7 +1,7 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ATTACK ALL IN RADIUS (MULTI-HIT)
 -- File: attack.txt
--- Version: 2.1.0 (Gửi hitbox riêng từng con, hỗ trợ gom quái dí theo)
+-- Version: 2.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -23,8 +23,7 @@ local Config = {
     WeaponType = "Melee",
     AutoEquip = true,
     AutoHaki = true,
-    MaxMobsPerHit = 30,
-    SendPerMob = true,
+    MaxMobsPerHit = 15,
 }
 
 local _running = false
@@ -80,7 +79,6 @@ local function prepareWeaponAndHaki(char, hum)
     end
 end
 
--- Gây damage cho từng con quái trong bán kính (mỗi con 1 anchor riêng)
 local function attackAllMobs(origin, radius)
     local enemies = WS:FindFirstChild("Enemies")
     if not enemies then return 0 end
