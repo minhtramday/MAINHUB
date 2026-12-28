@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS CHUẨN
+-- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS + AUTO THU NHỎ MOBILE
 -- File: menu.txt
--- Version: 4.0.0
+-- Version: 4.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -48,7 +48,29 @@ local Win = NovaUI.CreateWindow({
     Size = UDim2.fromOffset(660, 430),
 })
 
--- Biến toàn cục lưu cấu hình nhanh
+------------------------------------------------------------
+-- TỰ ĐỘNG THU NHỎ MENU CHO MOBILE (KHÔNG SỬA NOVAUI GỐC)
+------------------------------------------------------------
+task.spawn(function()
+    task.wait(0.2)
+    local ui = PG:FindFirstChild("NovaRemoteUI")
+    local mainFrame = ui and ui:FindFirstChild("MainFrame")
+    if mainFrame then
+        local scale = mainFrame:FindFirstChildOfClass("UIScale")
+        if scale then
+            scale.Scale = 0.72
+        else
+            local newScale = Instance.new("UIScale")
+            newScale.Scale = 0.72
+            newScale.Parent = mainFrame
+        end
+    end
+    local floatBtn = ui and ui:FindFirstChild("FloatingToggle")
+    if floatBtn then
+        floatBtn.Size = UDim2.fromOffset(40, 40)
+    end
+end)
+
 local CurrentWeapon = "Melee"
 local FarmRadius = 35
 local FarmFlySpeed = 130
@@ -139,7 +161,7 @@ local InfoTab = Win:AddTab("Thông Tin")
 
 InfoTab:AddSection("Thông Tin Script")
 InfoTab:AddLabel("MAINHUB - Blox Fruits")
-InfoTab:AddLabel("Phiên bản: 4.0.0")
+InfoTab:AddLabel("Phiên bản: 4.1.0")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
 InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
 
@@ -201,7 +223,6 @@ if AutoFarm then
         end,
     })
 
-    -- Chọn vũ khí (thay cho dropdown vì NovaUI chưa có Dropdown)
     MainTab:AddSection("Chọn Vũ Khí Khi Farm")
     for _, wtype in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
         MainTab:AddButton({
@@ -276,7 +297,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 3: ITEMS (Vật phẩm - Trái ác quỷ)
+-- TAB 3: ITEMS (Vật phẩm)
 ------------------------------------------------------------
 local ItemsTab = Win:AddTab("Vật Phẩm")
 
@@ -346,7 +367,7 @@ ItemsTab:AddSection("Kiếm / Súng / Nguyên Liệu")
 ItemsTab:AddLabel("Chưa có module - sẽ cập nhật sau")
 
 ------------------------------------------------------------
--- TAB 4: SEA EVENT (Sự kiện biển)
+-- TAB 4: SEA EVENT
 ------------------------------------------------------------
 local EventTab = Win:AddTab("Sự Kiện Biển")
 EventTab:AddSection("Sự Kiện Biển")
@@ -355,7 +376,7 @@ EventTab:AddLabel("Auto Ship: Chưa hỗ trợ")
 EventTab:AddLabel("Auto Leviathan: Chưa hỗ trợ")
 
 ------------------------------------------------------------
--- TAB 5: RAID (Đột kích)
+-- TAB 5: RAID
 ------------------------------------------------------------
 local RaidTab = Win:AddTab("Đột Kích")
 RaidTab:AddSection("Đột Kích")
@@ -364,7 +385,7 @@ RaidTab:AddLabel("Chọn loại Raid: Chưa hỗ trợ")
 RaidTab:AddLabel("Auto Awaken: Chưa hỗ trợ")
 
 ------------------------------------------------------------
--- TAB 6: STATS (Chỉ số)
+-- TAB 6: STATS
 ------------------------------------------------------------
 local StatsTab = Win:AddTab("Chỉ Số")
 StatsTab:AddSection("Auto Cộng Chỉ Số")
@@ -426,7 +447,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 7: TELEPORT (Dịch chuyển)
+-- TAB 7: TELEPORT
 ------------------------------------------------------------
 local TeleTab = Win:AddTab("Dịch Chuyển")
 local selectedIsland = nil
@@ -566,7 +587,7 @@ TeleTab:AddLabel("Người chơi: Chưa hỗ trợ")
 TeleTab:AddLabel("Tọa độ tùy chỉnh: Chưa hỗ trợ")
 
 ------------------------------------------------------------
--- TAB 8: VISUAL (Hiển thị - ESP)
+-- TAB 8: VISUAL
 ------------------------------------------------------------
 local VisualTab = Win:AddTab("Hiển Thị")
 
@@ -660,7 +681,7 @@ else
 end
 
 ------------------------------------------------------------
--- TAB 9: SETTINGS (Cài đặt - Attack, Tốc độ, Fix Lag)
+-- TAB 9: SETTINGS
 ------------------------------------------------------------
 local SettingTab = Win:AddTab("Cài Đặt")
 
@@ -706,8 +727,51 @@ if AttackNear then
             end,
         })
     end
+
+    SettingTab:AddSection("Vũ Khí Đánh")
+    for _, wtype in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
+        SettingTab:AddButton({
+            Name = "Trang bị: " .. wtype,
+            Description = "Chọn cầm " .. wtype .. " khi đánh",
+            Callback = function()
+                CurrentWeapon = wtype
+                AttackNear.SetConfig({ WeaponType = wtype })
+                if AutoFarm then AutoFarm.SetConfig({ WeaponType = wtype }) end
+                Win:Notify("Vũ Khí", "Đã chọn: " .. wtype, 2)
+            end,
+        })
+    end
 else
     SettingTab:AddLabel("Lỗi load attack.txt")
+end
+
+SettingTab:AddSection("Trạng Thái Fruit")
+if AutoFruit then
+    local fruitStatusLabel = SettingTab:AddLabel({
+        Text = "Chưa bật theo dõi fruit",
+        Color = Color3.fromRGB(150, 155, 175),
+    })
+    AutoFruit.SetStatusLabel(fruitStatusLabel)
+
+    SettingTab:AddToggle({
+        Name = "Hiển Thị Fruit + Tọa Độ",
+        Description = "Hiện tên fruit và tọa độ X,Y,Z gần nhất trên map",
+        Default = false,
+        Callback = function(state)
+            AutoFruit.SetConfig({ ShowStatus = state })
+            if state then
+                if not AutoFruit.IsRunning() then
+                    AutoFruit.Start({ ShowStatus = true })
+                end
+            else
+                if not AutoFruit.GetConfig().AutoFly and not AutoFruit.GetConfig().AutoStore then
+                    AutoFruit.Stop()
+                end
+            end
+        end,
+    })
+else
+    SettingTab:AddLabel("Lỗi load fruit.txt")
 end
 
 SettingTab:AddSection("Fix Lag Cực Mạnh")
@@ -726,15 +790,28 @@ SettingTab:AddToggle({
     end,
 })
 
+SettingTab:AddSection("Kích Thước Giao Diện")
+SettingTab:AddSlider({
+    Name = "Thu Nhỏ Menu (x0.1)",
+    Min = 5, Max = 10, Default = 7,
+    Callback = function(v)
+        local ui = PG:FindFirstChild("NovaRemoteUI")
+        local mainFrame = ui and ui:FindFirstChild("MainFrame")
+        if mainFrame then
+            local scale = mainFrame:FindFirstChildOfClass("UIScale")
+            if scale then scale.Scale = v / 10 end
+        end
+    end,
+})
+
 SettingTab:AddSection("Lưu / Tải Cấu Hình")
 SettingTab:AddLabel("Tính năng lưu/tải cấu hình: Chưa hỗ trợ")
 SettingTab:AddLabel("Phím tắt: RightShift để ẩn/hiện menu")
 
 ------------------------------------------------------------
--- TAB 10: MISC (Khác)
+-- TAB 10: MISC
 ------------------------------------------------------------
 local MiscTab = Win:AddTab("Khác")
-
 MiscTab:AddSection("Tiện Ích Khác")
 MiscTab:AddLabel("Rejoin / Server Hop / Anti AFK: Chưa hỗ trợ")
 MiscTab:AddLabel("Discord: Chưa có link")
