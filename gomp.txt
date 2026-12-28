@@ -1,14 +1,13 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI KIỂU DU KÍCH + KÉO VỀ CON CHÍNH
+-- MAINHUB - FEATURE: GOM QUÁI (KÉO NGANG, GIỮ NGUYÊN Y)
 -- File: gomp.txt
--- Version: 3.0.0
+-- Version: 4.0.0 (Fix quái bay lên trời + hitbox ăn cả cụm)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
 local WS = game:GetService("Workspace")
-local RunService = game:GetService("RunService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
@@ -17,9 +16,10 @@ local Config = {
     Active       = false,
     UseQuestName = true,
     TargetMob    = nil,
-    AnchorRadius = 3,       -- bán kính xếp quái sát con chính
-    Interval     = 0.12,
-    MaxMobs      = 12,      -- giới hạn số quái gom cùng lúc
+    GatherRadius = 4,      -- bán kính xếp quái sát con chính
+    StepSize     = 8,      -- mỗi lần kéo tối đa 8 studs để server cập nhật hitbox
+    Interval     = 0.1,
+    MaxMobs      = 10,
     ShowDebug    = false,
 }
 
@@ -180,18 +180,30 @@ local function getPlayerRoot()
     return c, r
 end
 
--- Kéo 1 mob về sát con mốc (PivotTo + CFrame HRP)
-local function pullMobTo(mob, targetPos)
+-- Kéo 1 mob về gần targetPos nhưng GIỮ NGUYÊN Y CỦA NÓ (không trôi lên trời)
+local function pullMobFlat(mob, targetXZ, targetY)
     local mr = mob:FindFirstChild("HumanoidRootPart")
     if not mr then return end
-    local dist = (mr.Position - targetPos).Magnitude
-    if dist < 2 then return end
+
+    local cur = mr.Position
+    local targetPos = Vector3.new(targetXZ.X, targetY or cur.Y, targetXZ.Z)
+
+    local delta = targetPos - cur
+    local dist = delta.Magnitude
+    if dist < 1.5 then return end
+
+    -- Giới hạn bước kéo để server cập nhật hitbox mượt, không nhảy tức thời
+    local step = delta
+    if dist > Config.StepSize then
+        step = delta.Unit * Config.StepSize
+    end
+
+    local newPos = cur + step
+    -- Giữ nguyên Y gốc (tránh trôi lên trời theo thời gian)
+    newPos = Vector3.new(newPos.X, cur.Y, newPos.Z)
 
     pcall(function()
-        mob:PivotTo(CFrame.new(targetPos))
-    end)
-    pcall(function()
-        mr.CFrame = CFrame.new(targetPos)
+        mob:PivotTo(CFrame.new(newPos))
     end)
 end
 
@@ -205,7 +217,6 @@ local function gatherLoop()
             local targets = getTargetNames()
             local enemies = WS:FindFirstChild("Enemies")
             if enemies and #targets > 0 then
-                -- Lấy toàn bộ quái đúng tên
                 local validList = {}
                 for _, mob in ipairs(enemies:GetChildren()) do
                     if isNameMatch(mob.Name, targets) then
@@ -224,27 +235,26 @@ local function gatherLoop()
                     end
                 end
 
-                -- Con chính = con gần người chơi nhất (đang đứng dưới chân)
                 if #validList > 0 then
                     table.sort(validList, function(a, b) return a.dist < b.dist end)
                     local anchor = validList[1]
                     local anchorPos = anchor.root.Position
 
-                    -- Kéo mọi con khác xếp sát quanh con chính
                     for i = 2, #validList do
                         local item = validList[i]
                         local angle = (i / #validList) * math.pi * 2
-                        local offset = Vector3.new(
-                            math.cos(angle) * Config.AnchorRadius,
+                        local destXZ = Vector3.new(
+                            anchorPos.X + math.cos(angle) * Config.GatherRadius,
                             0,
-                            math.sin(angle) * Config.AnchorRadius
+                            anchorPos.Z + math.sin(angle) * Config.GatherRadius
                         )
-                        pullMobTo(item.mob, anchorPos + offset)
+                        -- Giữ nguyên Y của chính con quái đó (không dùng Y của anchor)
+                        pullMobFlat(item.mob, destXZ, item.root.Position.Y)
                     end
 
                     if Config.ShowDebug and os.clock() - lastDebug > 2 then
                         lastDebug = os.clock()
-                        print(string.format("[GOM] Mốc: %s | Kéo %d con về sát mốc",
+                        print(string.format("[GOM] Mốc: %s | Kéo %d con (giữ nguyên Y)",
                             anchor.mob.Name, #validList - 1))
                     end
                 end
