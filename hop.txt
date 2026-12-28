@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: TARGET SERVER HOPPER
+-- MAINHUB - FEATURE: TARGET HOP + CLIENT FILTER (ANTI 773)
 -- File: hop.txt
--- Version: 1.0.0
+-- Version: 1.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -12,21 +12,48 @@ local TeleportService = game:GetService("TeleportService")
 
 local LP = Players.LocalPlayer
 
+local TARGET_ALIASES = {
+	["full moon"]       = "Full Moon 5/5",
+	["fullmoon"]        = "Full Moon 5/5",
+	["4h"]              = "Server 4 Hours",
+	["4 hours"]         = "Server 4 Hours",
+	["server 4h"]       = "Server 4 Hours",
+	["server 4 house"]  = "Server 4 Hours",
+	["server 4hours"]   = "Server 4 Hours",
+	["all fruits"]      = "AllFruits",
+	["fruits"]          = "AllFruits",
+	["chalice"]         = "God's Chalice",
+	["god chalice"]     = "God's Chalice",
+	["sweet chalice"]   = "Sweet Chalice",
+	["white berry"]     = "White Cloud Berry",
+	["red berry"]       = "Red Cherry Berry",
+}
+
 local Config = {
-	AutoHop       = false,
-	ApiBaseUrl    = "https://realkidapi.online/api.php",
-	Target        = "AllFruits",
-	PlaceId       = tonumber(game.PlaceId) or 0,
-	RetryDelay    = 4,
-	AvoidCurrent  = true,
+	AutoHop        = false,
+	ApiBaseUrl     = "https://realkidapi.online/api.php",
+	Target         = "Full Moon 5/5",
+	LockPlaceId    = true,
+	PlaceId        = tonumber(game.PlaceId) or 0,
+	RetryDelay     = 4,
+	MaxRetries     = 8,
 	FallbackPublic = true,
-	MaxRetries    = 8,
+	FilterMode     = "AnyAvailable", -- "AnyAvailable" | "LowPop" | "MidPop"
 }
 
 local _running = false
 local _thread = nil
 local _hopping = false
+local _lastAttemptJob = nil
 local _visitedJobs = {}
+local _badJobs = {}
+
+local function normalizeTarget(rawTarget)
+	local s = tostring(rawTarget or ""):gsub("^%s*(.-)%s*$", "%1")
+	if s == "" then return "AllFruits" end
+	local mapped = TARGET_ALIASES[string.lower(s)]
+	return mapped or s
+end
 
 local function urlEncode(str)
 	str = tostring(str or "")
@@ -52,25 +79,59 @@ local function httpGetRaw(url)
 	return nil
 end
 
-local function extractJobIds(decoded)
-	local out = {}
-	local function collect(node)
+local function isValidJobId(jobId)
+	if type(jobId) ~= "string" then return false end
+	local curJob = tostring(game.JobId)
+	if #jobId < 16 or jobId == curJob then return false end
+	if _badJobs[jobId] or _visitedJobs[jobId] then return false end
+	return true
+end
+
+local function extractCandidates(decoded)
+	local list = {}
+	local seen = {}
+
+	local function pushCandidate(jobId, playing, maxPlayers)
+		if not isValidJobId(jobId) or seen[jobId] then return end
+		seen[jobId] = true
+		table.insert(list, {
+			jobId = jobId,
+			playing = tonumber(playing),
+			maxPlayers = tonumber(maxPlayers),
+		})
+	end
+
+	local function walk(node)
 		if type(node) ~= "table" then return end
 		local cand = node.jobId or node.JobId or node.job_id or node.id
-		if type(cand) == "string" and #cand >= 16 then
-			table.insert(out, cand)
+		if type(cand) == "string" then
+			pushCandidate(cand, node.playing or node.players, node.maxPlayers or node.max_players)
 		end
 		for _, v in pairs(node) do
 			if type(v) == "table" then
-				collect(v)
+				walk(v)
 			end
 		end
 	end
-	collect(decoded)
-	return out
+
+	walk(decoded)
+
+	if Config.FilterMode == "LowPop" then
+		table.sort(list, function(a, b)
+			return (a.playing or 999) < (b.playing or 999)
+		end)
+	elseif Config.FilterMode == "MidPop" then
+		table.sort(list, function(a, b)
+			local pa = a.playing or 6
+			local pb = b.playing or 6
+			return math.abs(pa - 6) < math.abs(pb - 6)
+		end)
+	end
+
+	return list
 end
 
-local function fetchTargetServer(placeId, target)
+local function fetchByTarget(placeId, target)
 	if not Config.ApiBaseUrl or Config.ApiBaseUrl == "" then return nil end
 	local sep = string.find(Config.ApiBaseUrl, "?", 1, true) and "&" or "?"
 	local url = string.format("%s%splaceId=%s&target=%s",
@@ -83,28 +144,28 @@ local function fetchTargetServer(placeId, target)
 	local raw = httpGetRaw(url)
 	if not raw then return nil end
 
-	-- Trường hợp API trả thẳng chuỗi JobId
 	local trimmed = raw:gsub("^%s*(.-)%s*$", "%1")
-	if trimmed:match("^[%w%-]+$") and #trimmed >= 16 then
+	if trimmed:match("^[%w%-]+$") and isValidJobId(trimmed) then
 		return trimmed
 	end
 
 	local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
 	if not ok or type(decoded) ~= "table" then return nil end
 
-	local curJob = tostring(game.JobId)
-	local candidates = extractJobIds(decoded)
-	for _, jobId in ipairs(candidates) do
-		local isSame = (jobId == curJob)
-		local isVisited = _visitedJobs[jobId] == true
-		if (not Config.AvoidCurrent or not isSame) and not isVisited then
-			return jobId
+	local candidates = extractCandidates(decoded)
+	for _, item in ipairs(candidates) do
+		local okPop = true
+		if item.playing and item.maxPlayers and item.maxPlayers > 0 then
+			okPop = item.playing < item.maxPlayers
+		end
+		if okPop then
+			return item.jobId
 		end
 	end
 	return nil
 end
 
-local function fetchFallbackPublicServer(placeId)
+local function fetchFallbackPublic(placeId)
 	if not Config.FallbackPublic then return nil end
 	local url = string.format(
 		"https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=100",
@@ -116,21 +177,34 @@ local function fetchFallbackPublicServer(placeId)
 	local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
 	if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table" then return nil end
 
-	local curJob = tostring(game.JobId)
+	local pool = {}
 	for _, srv in ipairs(decoded.data) do
 		local jobId = srv.id
 		local playing = tonumber(srv.playing) or 999
 		local maxPlayers = tonumber(srv.maxPlayers) or 0
-		if type(jobId) == "string"
-			and jobId ~= curJob
-			and not _visitedJobs[jobId]
-			and maxPlayers > 0
-			and playing < maxPlayers then
-			return jobId
+		if isValidJobId(jobId) and maxPlayers > 0 and playing < maxPlayers then
+			table.insert(pool, { jobId = jobId, playing = playing })
 		end
 	end
-	return nil
+
+	if #pool == 0 then return nil end
+	if Config.FilterMode == "LowPop" then
+		table.sort(pool, function(a, b) return a.playing < b.playing end)
+	end
+	return pool[1].jobId
 end
+
+-- Đánh dấu job bị lỗi (như 773) nếu teleport thất bại sau khi gọi
+pcall(function()
+	TeleportService.TeleportInitFailed:Connect(function(player, teleportResult)
+		if player == LP and _lastAttemptJob then
+			if tostring(teleportResult.Name):lower():find("restricted") or tostring(teleportResult.Name):lower():find("unauthorized") then
+				_badJobs[_lastAttemptJob] = true
+			end
+			_lastAttemptJob = nil
+		end
+	end)
+end)
 
 local function doHopOnce()
 	if _hopping then return false end
@@ -141,19 +215,24 @@ local function doHopOnce()
 		_visitedJobs[curJob] = true
 	end
 
-	local placeId = tonumber(Config.PlaceId) or tonumber(game.PlaceId)
-	local target = tostring(Config.Target or "AllFruits")
+	local placeId = Config.LockPlaceId and (tonumber(game.PlaceId) or 0) or (tonumber(Config.PlaceId) or tonumber(game.PlaceId) or 0)
+	local target = normalizeTarget(Config.Target)
 
-	local chosenJob = fetchTargetServer(placeId, target)
+	local chosenJob = fetchByTarget(placeId, target)
 	if not chosenJob then
-		chosenJob = fetchFallbackPublicServer(placeId)
+		chosenJob = fetchFallbackPublic(placeId)
 	end
 
 	if chosenJob then
 		_visitedJobs[chosenJob] = true
+		_lastAttemptJob = chosenJob
 		local ok = pcall(function()
 			TeleportService:TeleportToPlaceInstance(placeId, chosenJob, LP)
 		end)
+		if not ok then
+			_badJobs[chosenJob] = true
+			_lastAttemptJob = nil
+		end
 		_hopping = false
 		return ok
 	end
@@ -163,15 +242,14 @@ local function doHopOnce()
 end
 
 local function hopLoop()
-	local attempts = 0
+	local fails = 0
 	while _running do
 		if Config.AutoHop then
-			local moved = doHopOnce()
-			attempts = moved and 0 or (attempts + 1)
-			if attempts >= (tonumber(Config.MaxRetries) or 8) then
-				-- Xóa lịch sử job cũ để cho phép thử lại vòng mới nếu chưa đổi được server
+			local ok = doHopOnce()
+			fails = ok and 0 or (fails + 1)
+			if fails >= (tonumber(Config.MaxRetries) or 8) then
 				table.clear(_visitedJobs)
-				attempts = 0
+				fails = 0
 			end
 		end
 		task.wait(math.clamp(tonumber(Config.RetryDelay) or 4, 1, 30))
@@ -186,6 +264,7 @@ function Module.Start(override)
 			if Config[k] ~= nil then Config[k] = v end
 		end
 	end
+	Config.Target = normalizeTarget(Config.Target)
 	Config.AutoHop = true
 	if _running then return Module end
 	_running = true
@@ -207,6 +286,7 @@ function Module.SetConfig(cfg)
 	for k, v in pairs(cfg) do
 		if Config[k] ~= nil then Config[k] = v end
 	end
+	Config.Target = normalizeTarget(Config.Target)
 end
 
 function Module.GetConfig()
