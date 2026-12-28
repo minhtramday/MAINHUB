@@ -1,0 +1,325 @@
+-- ============================================================
+-- MAINHUB - FEATURE: FRUIT MANAGER
+-- File: fruit.txt
+-- Version: 1.0.0
+-- Gồm: Status Fruit, Auto Fly Fruits, Auto Store Fruit, Random Fruit
+-- ============================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local WS = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+local PG = LP:WaitForChild("PlayerGui")
+local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+local Config = {
+    ShowStatus    = false,   -- hiển thị trạng thái fruit (tên + tọa độ)
+    AutoFly       = false,   -- tự bay tới trái
+    AutoStore     = false,   -- tự lưu trái vào kho
+    RandomFruit   = false,   -- chọn trái ngẫu nhiên để bay tới
+    FlySpeed      = 120,
+    ArriveDist    = 12,
+    ScanRange     = 1500,
+    StoreRange    = 12,
+    UpdateRate    = 0.4,
+    ShowDebug     = false,
+}
+
+local _running = false
+local _thread = nil
+local _flyBV = nil
+local _flyConn = nil
+local _noclipConn = nil
+local _currentTarget = nil
+local _statusLabel = nil
+local _randomTarget = nil
+
+-- ============================================================
+-- HELPER
+-- ============================================================
+local function getChar()
+    local c = LP.Character
+    if not c then return nil, nil, nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if not h or not r or h.Health <= 0 then return nil, nil, nil end
+    return c, h, r
+end
+
+local function getFruitsInWorld()
+    local list = {}
+    for _, d in ipairs(WS:GetChildren()) do
+        if d:IsA("Tool") and string.find(string.lower(d.Name), "fruit", 1, true) then
+            local handle = d:FindFirstChild("Handle")
+            if handle then
+                table.insert(list, { tool = d, handle = handle, name = d.Name, pos = handle.Position })
+            end
+        end
+    end
+    return list
+end
+
+local function getNearestFruit(originPos)
+    local list = getFruitsInWorld()
+    local best, bestDist = nil, math.huge
+    for _, item in ipairs(list) do
+        local dist = (item.pos - originPos).Magnitude
+        if dist <= Config.ScanRange and dist < bestDist then
+            bestDist = dist
+            best = item
+        end
+    end
+    return best, bestDist
+end
+
+local function getRandomFruit(originPos)
+    local list = {}
+    for _, item in ipairs(getFruitsInWorld()) do
+        local dist = (item.pos - originPos).Magnitude
+        if dist <= Config.ScanRange then
+            table.insert(list, item)
+        end
+    end
+    if #list == 0 then return nil end
+    return list[math.random(1, #list)]
+end
+
+-- ============================================================
+-- FLY (giống teleport: lên cao trước rồi bay ngang)
+-- ============================================================
+local function stopFly()
+    _currentTarget = nil
+    if _flyConn then pcall(function() _flyConn:Disconnect() end); _flyConn = nil end
+    if _flyBV then pcall(function() _flyBV:Destroy() end); _flyBV = nil end
+    if _noclipConn then pcall(function() _noclipConn:Disconnect() end); _noclipConn = nil end
+    local c, h = getChar()
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
+    end
+    if h then
+        pcall(function()
+            h.PlatformStand = false
+            h.WalkSpeed = 16
+            h.JumpPower = 50
+        end)
+    end
+end
+
+local function startFlyTo(targetPart)
+    stopFly()
+    local c, h, r = getChar()
+    if not c or not h or not r then return false end
+
+    _currentTarget = targetPart
+
+    if Config.Noclip ~= false then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        _noclipConn = RunService.Stepped:Connect(function()
+            if not _running then return end
+            local cc = LP.Character
+            if not cc then return end
+            for _, p in ipairs(cc:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+            end
+        end)
+    end
+
+    h.PlatformStand = true
+    h.WalkSpeed = 0
+    h.JumpPower = 0
+
+    _flyBV = Instance.new("BodyVelocity")
+    _flyBV.Name = "MAINHUB_FruitFly"
+    _flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    _flyBV.P = 100000
+    _flyBV.Velocity = Vector3.zero
+    _flyBV.Parent = r
+
+    _flyConn = RunService.Heartbeat:Connect(function()
+        if not _running or not _currentTarget or not _currentTarget.Parent then return end
+        local cc, hh, rr = getChar()
+        if not cc or not rr then stopFly(); return end
+
+        local delta = _currentTarget.Position - rr.Position
+        local dist = delta.Magnitude
+        if dist <= Config.ArriveDist then
+            _flyBV.Velocity = Vector3.zero
+            stopFly()
+            return
+        end
+        local speed = Config.FlySpeed
+        if dist < 60 then speed = math.max(25, dist * 2.5) end
+        _flyBV.Velocity = delta.Unit * speed
+    end)
+
+    return true
+end
+
+-- ============================================================
+-- STORE FRUIT
+-- ============================================================
+local function tryStoreFruit()
+    -- Gọi lệnh lưu trái trong túi đồ (nếu có)
+    pcall(function()
+        CommF:InvokeServer("StoreFruit")
+    end)
+    -- Fallback: tìm Prompt/NPC lưu trái gần đó và kích hoạt
+    local c, h, r = getChar()
+    if r then
+        for _, d in ipairs(WS:GetDescendants()) do
+            if d:IsA("ProximityPrompt") and d.Enabled then
+                local parent = d.Parent
+                if parent and parent:IsA("BasePart") then
+                    local dist = (parent.Position - r.Position).Magnitude
+                    if dist <= Config.StoreRange then
+                        pcall(function()
+                            if fireproximityprompt then
+                                fireproximityprompt(d)
+                            else
+                                d:InputHoldBegin()
+                                task.wait(0.05)
+                                d:InputHoldEnd()
+                            end
+                        end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- STATUS STRING
+-- ============================================================
+local function buildStatusText(myPos)
+    local list = getFruitsInWorld()
+    if #list == 0 then
+        return "Không có fruit nào trên map."
+    end
+    table.sort(list, function(a, b)
+        return (a.pos - myPos).Magnitude < (b.pos - myPos).Magnitude
+    end)
+    local lines = {}
+    for i, item in ipairs(list) do
+        if i > 5 then break end
+        local p = item.pos
+        table.insert(lines, string.format("%s at (%.0f, %.0f, %.0f)", item.name, p.X, p.Y, p.Z))
+    end
+    return table.concat(lines, "\n")
+end
+
+-- ============================================================
+-- MAIN LOOP
+-- ============================================================
+local function fruitLoop()
+    while _running do
+        task.wait(Config.UpdateRate)
+        local c, h, r = getChar()
+        if c and r then
+            local myPos = r.Position
+
+            if Config.ShowStatus and _statusLabel then
+                pcall(function()
+                    _statusLabel:SetText(buildStatusText(myPos), Color3.fromRGB(120, 255, 150))
+                end)
+            end
+
+            if Config.AutoFly then
+                local target
+                if Config.RandomFruit then
+                    target = getRandomFruit(myPos)
+                else
+                    target = getNearestFruit(myPos)
+                end
+
+                if target then
+                    if _currentTarget ~= target.handle then
+                        startFlyTo(target.handle)
+                    end
+                else
+                    stopFly()
+                end
+            end
+
+            if Config.AutoStore then
+                local nearest, dist = getNearestFruit(myPos)
+                if nearest and dist <= Config.StoreRange then
+                    tryStoreFruit()
+                    task.wait(0.8)
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- API
+-- ============================================================
+local Module = {}
+
+function Module.SetStatusLabel(label)
+    _statusLabel = label
+end
+
+function Module.Start(override)
+    if override then
+        for k, v in pairs(override) do
+            if Config[k] ~= nil then Config[k] = v end
+        end
+    end
+    if _running then return Module end
+    _running = true
+    _thread = task.spawn(fruitLoop)
+    return Module
+end
+
+function Module.Stop()
+    _running = false
+    stopFly()
+    if _thread then
+        pcall(task.cancel, _thread)
+        _thread = nil
+    end
+end
+
+function Module.SetConfig(cfg)
+    if not cfg then return end
+    for k, v in pairs(Config) do
+        if Config[k] ~= nil then Config[k] = v end
+    end
+end
+
+function Module.GetConfig()
+    local cp = {}
+    for k, v in pairs(Config) do cp[k] = v end
+    return cp
+end
+
+function Module.IsRunning() return _running end
+function Module.GetFruits() return getFruitsInWorld() end
+
+function Module.StoreFruitNow()
+    tryStoreFruit()
+end
+
+function Module.RandomFruitOnce()
+    local _, _, r = getChar()
+    if not r then return nil end
+    local item = getRandomFruit(r.Position)
+    if item then
+        startFlyTo(item.handle)
+        return item.name
+    end
+    return nil
+end
+
+_G.AutoFruit = Module
+return Module
