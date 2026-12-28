@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (KÉO DÍ THEO NGƯỜI CHƠI)
+-- MAINHUB - FEATURE: GOM QUÁI KIỂU DU KÍCH + KÉO VỀ CON CHÍNH
 -- File: gomp.txt
--- Version: 2.5.0 (Mobs follow player instead of static gather)
+-- Version: 3.0.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -17,17 +17,14 @@ local Config = {
     Active       = false,
     UseQuestName = true,
     TargetMob    = nil,
-    Range        = 99999,
-    FollowRadius = 5,       -- bán kính bám quanh người chơi
-    FollowSpeed  = 45,      -- tốc độ kéo quái dí theo
-    Interval     = 0.1,
-    MaxMobs      = 20,      -- giới hạn số quái kéo cùng lúc
+    AnchorRadius = 3,       -- bán kính xếp quái sát con chính
+    Interval     = 0.12,
+    MaxMobs      = 12,      -- giới hạn số quái gom cùng lúc
     ShowDebug    = false,
 }
 
 local _running = false
 local _thread = nil
-local _followMobs = {}
 
 local VN_MOB_MAP = {
     ["Bandit"]              = {"Cướp", "Tên cướp"},
@@ -183,58 +180,75 @@ local function getPlayerRoot()
     return c, r
 end
 
--- Kéo từng con quái bám theo người chơi (xoay quanh nhân vật ở bán kính FollowRadius)
-local function updateFollowMobs()
-    local char, hrp = getPlayerRoot()
-    if not hrp then return end
+-- Kéo 1 mob về sát con mốc (PivotTo + CFrame HRP)
+local function pullMobTo(mob, targetPos)
+    local mr = mob:FindFirstChild("HumanoidRootPart")
+    if not mr then return end
+    local dist = (mr.Position - targetPos).Magnitude
+    if dist < 2 then return end
 
-    local targets = getTargetNames()
-    local enemies = WS:FindFirstChild("Enemies")
-    if not enemies or #targets == 0 then return end
-
-    local validMobs = {}
-    for _, mob in ipairs(enemies:GetChildren()) do
-        if isNameMatch(mob.Name, targets) then
-            local mr = mob:FindFirstChild("HumanoidRootPart")
-            local mh = mob:FindFirstChildOfClass("Humanoid")
-            if mr and mh and mh.Health > 0 then
-                table.insert(validMobs, mob)
-            end
-        end
-    end
-
-    -- Giới hạn số mob kéo theo
-    if #validMobs > Config.MaxMobs then
-        while #validMobs > Config.MaxMobs do
-            table.remove(validMobs)
-        end
-    end
-
-    -- Xếp vòng tròn quanh người chơi (xoay góc theo thời gian để quái không chồng lên nhau)
-    local count = #validMobs
-    for i, mob in ipairs(validMobs) do
-        local mr = mob:FindFirstChild("HumanoidRootPart")
-        if mr then
-            local angle = (i / math.max(count, 1)) * math.pi * 2 + os.clock() * 0.5
-            local dest = Vector3.new(
-                hrp.Position.X + math.cos(angle) * Config.FollowRadius,
-                hrp.Position.Y,
-                hrp.Position.Z + math.sin(angle) * Config.FollowRadius
-            )
-            pcall(function()
-                mob:PivotTo(CFrame.new(dest))
-            end)
-        end
-    end
+    pcall(function()
+        mob:PivotTo(CFrame.new(targetPos))
+    end)
+    pcall(function()
+        mr.CFrame = CFrame.new(targetPos)
+    end)
 end
 
-local function followLoop()
+local function gatherLoop()
     local lastDebug = 0
     while _running do
         task.wait(Config.Interval)
-        local ok, err = pcall(updateFollowMobs)
-        if not ok then
-            warn("[GOM] Lỗi: " .. tostring(err))
+
+        local char, hrp = getPlayerRoot()
+        if char and hrp then
+            local targets = getTargetNames()
+            local enemies = WS:FindFirstChild("Enemies")
+            if enemies and #targets > 0 then
+                -- Lấy toàn bộ quái đúng tên
+                local validList = {}
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if isNameMatch(mob.Name, targets) then
+                        local mr = mob:FindFirstChild("HumanoidRootPart")
+                        local mh = mob:FindFirstChildOfClass("Humanoid")
+                        if mr and mh and mh.Health > 0 then
+                            local d = (mr.Position - hrp.Position).Magnitude
+                            table.insert(validList, { mob = mob, root = mr, dist = d })
+                        end
+                    end
+                end
+
+                if #validList > Config.MaxMobs then
+                    while #validList > Config.MaxMobs do
+                        table.remove(validList)
+                    end
+                end
+
+                -- Con chính = con gần người chơi nhất (đang đứng dưới chân)
+                if #validList > 0 then
+                    table.sort(validList, function(a, b) return a.dist < b.dist end)
+                    local anchor = validList[1]
+                    local anchorPos = anchor.root.Position
+
+                    -- Kéo mọi con khác xếp sát quanh con chính
+                    for i = 2, #validList do
+                        local item = validList[i]
+                        local angle = (i / #validList) * math.pi * 2
+                        local offset = Vector3.new(
+                            math.cos(angle) * Config.AnchorRadius,
+                            0,
+                            math.sin(angle) * Config.AnchorRadius
+                        )
+                        pullMobTo(item.mob, anchorPos + offset)
+                    end
+
+                    if Config.ShowDebug and os.clock() - lastDebug > 2 then
+                        lastDebug = os.clock()
+                        print(string.format("[GOM] Mốc: %s | Kéo %d con về sát mốc",
+                            anchor.mob.Name, #validList - 1))
+                    end
+                end
+            end
         end
     end
 end
@@ -250,7 +264,7 @@ function Module.Start(override)
     if _running then return Module end
     _running = true
     Config.Active = true
-    _thread = task.spawn(followLoop)
+    _thread = task.spawn(gatherLoop)
     return Module
 end
 
