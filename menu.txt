@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS + AUTO THU NHỎ MOBILE
+-- MAINHUB - MENU CHÍNH (NovaUI) - 10 TABS + MOBILE COMPACT
 -- File: menu.txt
--- Version: 4.1.0
+-- Version: 4.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -45,29 +45,35 @@ local Win = NovaUI.CreateWindow({
     Subtitle = "Blox Fruit",
     ToggleKey = Enum.KeyCode.RightShift,
     BlurEnabled = true,
-    Size = UDim2.fromOffset(660, 430),
+    Size = UDim2.fromOffset(520, 340),
 })
 
 ------------------------------------------------------------
--- TỰ ĐỘNG THU NHỎ MENU CHO MOBILE (KHÔNG SỬA NOVAUI GỐC)
+-- TỰ ĐỘNG THU NHỎ MENU CHO MOBILE
 ------------------------------------------------------------
 task.spawn(function()
     task.wait(0.2)
     local ui = PG:FindFirstChild("NovaRemoteUI")
     local mainFrame = ui and ui:FindFirstChild("MainFrame")
     if mainFrame then
+        mainFrame.Size = UDim2.fromOffset(520, 340)
+        mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+        mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+
         local scale = mainFrame:FindFirstChildOfClass("UIScale")
         if scale then
-            scale.Scale = 0.72
+            scale.Scale = 0.55
         else
             local newScale = Instance.new("UIScale")
-            newScale.Scale = 0.72
+            newScale.Scale = 0.55
             newScale.Parent = mainFrame
         end
     end
+
     local floatBtn = ui and ui:FindFirstChild("FloatingToggle")
     if floatBtn then
-        floatBtn.Size = UDim2.fromOffset(40, 40)
+        floatBtn.Size = UDim2.fromOffset(36, 36)
+        floatBtn.TextSize = 16
     end
 end)
 
@@ -161,7 +167,7 @@ local InfoTab = Win:AddTab("Thông Tin")
 
 InfoTab:AddSection("Thông Tin Script")
 InfoTab:AddLabel("MAINHUB - Blox Fruits")
-InfoTab:AddLabel("Phiên bản: 4.1.0")
+InfoTab:AddLabel("Phiên bản: 4.2.0")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
 InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
 
@@ -463,8 +469,8 @@ if Teleport then
     pickerGui.Parent = PG
 
     local pickerFrame = Instance.new("Frame")
-    pickerFrame.Size = UDim2.new(0, 360, 0, 420)
-    pickerFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
+    pickerFrame.Size = UDim2.new(0, 300, 0, 340)
+    pickerFrame.Position = UDim2.new(0.5, -150, 0.5, -170)
     pickerFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
     pickerFrame.BorderSizePixel = 0
     pickerFrame.Active = true
@@ -518,7 +524,7 @@ if Teleport then
 
     for i, name in ipairs(islandList) do
         local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -6, 0, 36)
+        btn.Size = UDim2.new(1, -6, 0, 32)
         btn.BackgroundColor3 = Color3.fromRGB(27, 30, 40)
         btn.BorderSizePixel = 0
         btn.Text = name
@@ -793,7 +799,7 @@ SettingTab:AddToggle({
 SettingTab:AddSection("Kích Thước Giao Diện")
 SettingTab:AddSlider({
     Name = "Thu Nhỏ Menu (x0.1)",
-    Min = 5, Max = 10, Default = 7,
+    Min = 3, Max = 7, Default = 5,
     Callback = function(v)
         local ui = PG:FindFirstChild("NovaRemoteUI")
         local mainFrame = ui and ui:FindFirstChild("MainFrame")
