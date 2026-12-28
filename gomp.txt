@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (BODYVELOCITY + CANCOLLIDE + KHOÁ VẬT LÝ)
+-- MAINHUB - FEATURE: GOM QUÁI (TẦM RỘNG + CHẶN KÉO RA KHỎI ĐẢO)
 -- File: gomp.txt
--- Version: 4.2.0
+-- Version: 4.3.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -13,19 +13,21 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local Config = {
-	Active        = false,
-	UseQuestName  = true,
-	TargetMob     = nil,
-	GatherRadius  = 3,
-	GatherDist    = 15,
-	PullSpeed     = 55,
-	HoldSpeed     = 10,
-	PullThreshold = 4,
-	MaxForce      = 1e6,
-	StepSize      = 8,
-	Interval      = 0.08,
-	MaxMobs       = 12,
-	ShowDebug     = false,
+	Active             = false,
+	UseQuestName       = true,
+	TargetMob          = nil,
+	GatherRadius       = 5,
+	GatherDist         = 65,
+	MaxPullFromPlayer  = 75,
+	MaxPullFromAnchor  = 45,
+	PullSpeed          = 45,
+	HoldSpeed          = 8,
+	PullThreshold      = 4,
+	MaxForce           = 1e6,
+	StepSize           = 8,
+	Interval           = 0.08,
+	MaxMobs            = 12,
+	ShowDebug          = false,
 }
 
 local _running = false
@@ -282,15 +284,38 @@ local function cleanupAllMobs()
 	end
 end
 
-local function pullMobFlat(mob, targetXZ, targetY)
+local function clampPointToBoundary(posXZ, centerXZ, maxRadius)
+	local flatPos = Vector3.new(posXZ.X, 0, posXZ.Z)
+	local flatCenter = Vector3.new(centerXZ.X, 0, centerXZ.Z)
+	local offset = flatPos - flatCenter
+	local dist = offset.Magnitude
+	if dist > maxRadius and dist > 0.001 then
+		return flatCenter + offset.Unit * maxRadius
+	end
+	return flatPos
+end
+
+local function pullMobFlat(mob, targetXZ, targetY, playerPos, anchorPos)
 	local mr = mob:FindFirstChild("HumanoidRootPart")
 	local mh = mob:FindFirstChildOfClass("Humanoid")
 	if not mr then return end
 
+	local cur = mr.Position
+	local distFromPlayer = (Vector3.new(cur.X, 0, cur.Z) - Vector3.new(playerPos.X, 0, playerPos.Z)).Magnitude
+	local distFromAnchor = (Vector3.new(cur.X, 0, cur.Z) - Vector3.new(anchorPos.X, 0, anchorPos.Z)).Magnitude
+
+	-- Nếu quái đã lệch quá xa người chơi hoặc quái mốc (dễ trôi ra biển/khỏi đảo), nhả lực để tránh kéo văng thêm
+	if distFromPlayer > Config.MaxPullFromPlayer or distFromAnchor > Config.MaxPullFromAnchor then
+		cleanupSingleMob(mob)
+		return
+	end
+
+	local safeXZ = clampPointToBoundary(targetXZ, anchorPos, math.min(Config.GatherRadius, Config.MaxPullFromAnchor))
+	safeXZ = clampPointToBoundary(safeXZ, playerPos, Config.MaxPullFromPlayer)
+
 	setMobCanCollide(mob, false)
 
-	local cur = mr.Position
-	local targetPos = Vector3.new(targetXZ.X, targetY or cur.Y, targetXZ.Z)
+	local targetPos = Vector3.new(safeXZ.X, targetY or cur.Y, safeXZ.Z)
 	local delta = targetPos - cur
 	local dist = delta.Magnitude
 
@@ -329,7 +354,9 @@ local function gatherLoop()
 						local mh = mob:FindFirstChildOfClass("Humanoid")
 						if mr and mh and mh.Health > 0 then
 							local d = (mr.Position - hrp.Position).Magnitude
-							table.insert(validList, { mob = mob, root = mr, dist = d })
+							if d <= Config.GatherDist then
+								table.insert(validList, { mob = mob, root = mr, dist = d })
+							end
 						end
 					end
 				end
@@ -363,13 +390,13 @@ local function gatherLoop()
 							0,
 							anchorPos.Z + math.sin(angle) * Config.GatherRadius
 						)
-						pullMobFlat(item.mob, destXZ, item.root.Position.Y)
+						pullMobFlat(item.mob, destXZ, anchorPos.Y, hrp.Position, anchorPos)
 					end
 
 					if Config.ShowDebug and os.clock() - lastDebug > 2 then
 						lastDebug = os.clock()
-						print(string.format("[GOM] Mốc: %s | Kéo %d con sát nhau",
-							anchor.mob.Name, #validList - 1))
+						print(string.format("[GOM] Mốc: %s | Kéo %d con | Tầm: %d",
+							anchor.mob.Name, #validList - 1, Config.GatherDist))
 					end
 				end
 			else
