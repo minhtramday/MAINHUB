@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (KÉO NGANG, GIỮ NGUYÊN Y)
+-- MAINHUB - FEATURE: GOM QUÁI (KÉO SÁT HRP PLAYER, KHOÁ VẬT LÝ)
 -- File: gomp.txt
--- Version: 4.0.0 (Fix quái bay lên trời + hitbox ăn cả cụm)
+-- Version: 4.1.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -16,10 +16,10 @@ local Config = {
     Active       = false,
     UseQuestName = true,
     TargetMob    = nil,
-    GatherRadius = 4,      -- bán kính xếp quái sát con chính
-    StepSize     = 8,      -- mỗi lần kéo tối đa 8 studs để server cập nhật hitbox
-    Interval     = 0.1,
-    MaxMobs      = 10,
+    GatherRadius = 3,       -- bán kính nhỏ để các con xếp chồng sát nhau
+    StepSize     = 8,
+    Interval     = 0.08,
+    MaxMobs      = 12,
     ShowDebug    = false,
 }
 
@@ -180,9 +180,10 @@ local function getPlayerRoot()
     return c, r
 end
 
--- Kéo 1 mob về gần targetPos nhưng GIỮ NGUYÊN Y CỦA NÓ (không trôi lên trời)
+-- Kéo 1 mob về vị trí đích, giữ nguyên Y gốc, đặt PlatformStand để không rơi/không bay
 local function pullMobFlat(mob, targetXZ, targetY)
     local mr = mob:FindFirstChild("HumanoidRootPart")
+    local mh = mob:FindFirstChildOfClass("Humanoid")
     if not mr then return end
 
     local cur = mr.Position
@@ -192,19 +193,25 @@ local function pullMobFlat(mob, targetXZ, targetY)
     local dist = delta.Magnitude
     if dist < 1.5 then return end
 
-    -- Giới hạn bước kéo để server cập nhật hitbox mượt, không nhảy tức thời
     local step = delta
     if dist > Config.StepSize then
         step = delta.Unit * Config.StepSize
     end
 
     local newPos = cur + step
-    -- Giữ nguyên Y gốc (tránh trôi lên trời theo thời gian)
     newPos = Vector3.new(newPos.X, cur.Y, newPos.Z)
 
     pcall(function()
         mob:PivotTo(CFrame.new(newPos))
     end)
+
+    -- Khoá vật lý để quái không bị server kéo về / không bay lên trời
+    if mh then
+        pcall(function()
+            mh.PlatformStand = true
+            mh.WalkSpeed = 0
+        end)
+    end
 end
 
 local function gatherLoop()
@@ -248,13 +255,12 @@ local function gatherLoop()
                             0,
                             anchorPos.Z + math.sin(angle) * Config.GatherRadius
                         )
-                        -- Giữ nguyên Y của chính con quái đó (không dùng Y của anchor)
                         pullMobFlat(item.mob, destXZ, item.root.Position.Y)
                     end
 
                     if Config.ShowDebug and os.clock() - lastDebug > 2 then
                         lastDebug = os.clock()
-                        print(string.format("[GOM] Mốc: %s | Kéo %d con (giữ nguyên Y)",
+                        print(string.format("[GOM] Mốc: %s | Kéo %d con sát nhau",
                             anchor.mob.Name, #validList - 1))
                     end
                 end
