@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: GOM QUÁI (KÉO SÁT HRP PLAYER, KHOÁ VẬT LÝ)
+-- MAINHUB - FEATURE: GOM QUÁI (BODYVELOCITY + CANCOLLIDE + KHOÁ VẬT LÝ)
 -- File: gomp.txt
--- Version: 4.1.0
+-- Version: 4.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -13,297 +13,402 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local Config = {
-    Active       = false,
-    UseQuestName = true,
-    TargetMob    = nil,
-    GatherRadius = 3,       -- bán kính nhỏ để các con xếp chồng sát nhau
-    StepSize     = 8,
-    Interval     = 0.08,
-    MaxMobs      = 12,
-    ShowDebug    = false,
+	Active        = false,
+	UseQuestName  = true,
+	TargetMob     = nil,
+	GatherRadius  = 3,        -- bán kính nhỏ để các con xếp chồng sát nhau quanh mốc
+	GatherDist    = 15,       -- khoảng cách tham chiếu khi cần gom quanh người chơi
+	PullSpeed     = 55,       -- tốc độ kéo khi quái còn xa điểm đích
+	HoldSpeed     = 10,       -- tốc độ giữ nhẹ khi quái đã gần điểm đích
+	PullThreshold = 4,        -- ngưỡng lệch (studs) để đổi giữa PullSpeed và HoldSpeed
+	MaxForce      = 1e6,      -- lực tối đa của BodyVelocity
+	StepSize      = 8,        -- giữ lại trong Config để tương thích ngược cấu hình cũ
+	Interval      = 0.08,
+	MaxMobs       = 12,
+	ShowDebug     = false,
 }
 
 local _running = false
 local _thread = nil
+local _savedCollide = {}   -- [Model] = { [BasePart] = boolean }
+local _bodyVelocities = {} -- [BasePart] = BodyVelocity
 
 local VN_MOB_MAP = {
-    ["Bandit"]              = {"Cướp", "Tên cướp"},
-    ["Monkey"]              = {"Khỉ"},
-    ["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
-    ["Pirate"]              = {"Hải tặc", "Cướp biển"},
-    ["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
-    ["Desert Bandit"]       = {"Cướp sa mạc"},
-    ["Desert Officer"]      = {"Ủy Viên Sa Mạc", "Sĩ quan sa mạc"},
-    ["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
-    ["Snowman"]             = {"Người tuyết"},
-    ["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
-    ["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây"},
-    ["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
-    ["Prisoner"]            = {"Tù nhân"},
-    ["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm"},
-    ["Toga Warrior"]        = {"Chiến binh Toga"},
-    ["Gladiator"]           = {"Đấu sĩ"},
-    ["Military Soldier"]    = {"Lính quân đội", "Binh lính"},
-    ["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp"},
-    ["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh"},
-    ["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công"},
-    ["God's Guard"]         = {"Vệ binh thần", "Lính gác thần"},
-    ["Shanda"]              = {"Shanda"},
-    ["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia"},
-    ["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
-    ["Galley Pirate"]       = {"Hải tặc Galley"},
-    ["Galley Captain"]      = {"Thuyền trưởng Galley"},
+	["Bandit"]              = {"Cướp", "Tên cướp"},
+	["Monkey"]              = {"Khỉ"},
+	["Gorilla"]             = {"Khỉ Đột", "Khỉ đột", "Đười ươi"},
+	["Pirate"]              = {"Hải tặc", "Cướp biển"},
+	["Brute"]               = {"Kẻ hung bạo", "Côn đồ"},
+	["Desert Bandit"]       = {"Cướp sa mạc"},
+	["Desert Officer"]      = {"Ủy Viên Sa Mạc", "Sĩ quan sa mạc"},
+	["Snow Bandit"]         = {"Cướp tuyết", "Cướp băng"},
+	["Snowman"]             = {"Người tuyết"},
+	["Chief Petty Officer"] = {"Hạ sĩ quan", "Sĩ quan hải quân"},
+	["Sky Bandit"]          = {"Cướp trời", "Cướp trên mây"},
+	["Dark Master"]         = {"Chúa tể bóng tối", "Bậc thầy bóng tối"},
+	["Prisoner"]            = {"Tù nhân"},
+	["Dangerous Prisoner"]  = {"Tù nhân nguy hiểm"},
+	["Toga Warrior"]        = {"Chiến binh Toga"},
+	["Gladiator"]           = {"Đấu sĩ"},
+	["Military Soldier"]    = {"Lính quân đội", "Binh lính"},
+	["Military Spy"]        = {"Gián điệp quân đội", "Gián điệp"},
+	["Fishman Warrior"]     = {"Chiến binh người cá", "Người cá chiến binh"},
+	["Fishman Commando"]    = {"Đặc công người cá", "Người cá đặc công"},
+	["God's Guard"]         = {"Vệ binh thần", "Lính gác thần"},
+	["Shanda"]              = {"Shanda"},
+	["Royal Squad"]         = {"Đội hoàng gia", "Biệt đội hoàng gia"},
+	["Royal Soldier"]       = {"Lính hoàng gia", "Binh sĩ hoàng gia"},
+	["Galley Pirate"]       = {"Hải tặc Galley"},
+	["Galley Captain"]      = {"Thuyền trưởng Galley"},
 }
 
 local BOSS_WORDS = {
-    "king", "vua", "lord", "expert", "admiral", "warden", "swan",
-    "thunder god", "wysper", "yeti", "the saw", "bobby", "mob leader",
-    "cyborg", "darkbeard", "cursed captain", "tide keeper", "don swan",
-    "fajita", "jeremy", "diamond", "hydra leader", "kilo admiral",
-    "captain elephant", "beautiful pirate", "cake queen", "longma",
-    "soul reaper", "rip_indra", "stone", "gorilla king", "vua khỉ đột",
+	"king", "vua", "lord", "expert", "admiral", "warden", "swan",
+	"thunder god", "wysper", "yeti", "the saw", "bobby", "mob leader",
+	"cyborg", "darkbeard", "cursed captain", "tide keeper", "don swan",
+	"fajita", "jeremy", "diamond", "hydra leader", "kilo admiral",
+	"captain elephant", "beautiful pirate", "cake queen", "longma",
+	"soul reaper", "rip_indra", "stone", "gorilla king", "vua khỉ đột",
 }
 
 local function isBossName(name)
-    local low = string.lower(name)
-    for _, w in ipairs(BOSS_WORDS) do
-        if string.find(low, w, 1, true) then return true end
-    end
-    return false
+	local low = string.lower(name)
+	for _, w in ipairs(BOSS_WORDS) do
+		if string.find(low, w, 1, true) then return true end
+	end
+	return false
 end
 
 local function getNormalizedVariants(name)
-    local variants = {}
-    if not name or name == "" then return variants end
-    local low = string.lower(name)
-    variants[low] = true
-    if low:sub(-1) == "s" then variants[low:sub(1, -2)] = true end
-    if low:sub(-2) == "es" then variants[low:sub(1, -3)] = true end
-    if low:sub(-3) == "man" then variants[low:sub(1, -4) .. "men"] = true end
-    if low:sub(-3) == "men" then variants[low:sub(1, -4) .. "man"] = true end
-    return variants
+	local variants = {}
+	if not name or name == "" then return variants end
+	local low = string.lower(name)
+	variants[low] = true
+	if low:sub(-1) == "s" then variants[low:sub(1, -2)] = true end
+	if low:sub(-2) == "es" then variants[low:sub(1, -3)] = true end
+	if low:sub(-3) == "man" then variants[low:sub(1, -4) .. "men"] = true end
+	if low:sub(-3) == "men" then variants[low:sub(1, -4) .. "man"] = true end
+	return variants
 end
 
 local function isVisibleInTree(inst)
-    local cur = inst
-    while cur and cur ~= game do
-        if cur:IsA("GuiObject") and cur.Visible == false then return false end
-        if cur:IsA("ScreenGui") and cur.Enabled == false then return false end
-        cur = cur.Parent
-    end
-    return true
+	local cur = inst
+	while cur and cur ~= game do
+		if cur:IsA("GuiObject") and cur.Visible == false then return false end
+		if cur:IsA("ScreenGui") and cur.Enabled == false then return false end
+		cur = cur.Parent
+	end
+	return true
 end
 
 local QUEST_KEYWORDS = {"Đánh bại","Defeat","Hunt","Kill","Tiêu diệt","Hạ gục"}
 
 local function extractMobFromQuestUI()
-    for _, d in ipairs(PG:GetDescendants()) do
-        if d:IsA("TextLabel") and d.Text and d.Text ~= "" and isVisibleInTree(d) then
-            local t = d.Text
-            for _, kw in ipairs(QUEST_KEYWORDS) do
-                if string.find(t, kw, 1, true) then
-                    local n = t:match("Đánh bại%s+%d+%s+(.-)%s+%(")
-                        or t:match("Defeat%s+%d+%s+(.-)%s+%(")
-                        or t:match("Tiêu diệt%s+%d+%s+(.-)%s+%(")
-                    if n then return n:gsub("%s+$","") end
-                end
-            end
-        end
-    end
-    return nil
+	for _, d in ipairs(PG:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text and d.Text ~= "" and isVisibleInTree(d) then
+			local t = d.Text
+			for _, kw in ipairs(QUEST_KEYWORDS) do
+				if string.find(t, kw, 1, true) then
+					local n = t:match("Đánh bại%s+%d+%s+(.-)%s+%(")
+						or t:match("Defeat%s+%d+%s+(.-)%s+%(")
+						or t:match("Tiêu diệt%s+%d+%s+(.-)%s+%(")
+					if n then return n:gsub("%s+$","") end
+				end
+			end
+		end
+	end
+	return nil
 end
 
 local function getTargetNames()
-    local names, seen = {}, {}
-    local function add(n)
-        if not n or n == "" then return end
-        local low = string.lower(n)
-        if not seen[low] then seen[low] = true; table.insert(names, low) end
-    end
+	local names, seen = {}, {}
+	local function add(n)
+		if not n or n == "" then return end
+		local low = string.lower(n)
+		if not seen[low] then seen[low] = true; table.insert(names, low) end
+	end
 
-    if Config.UseQuestName then
-        local qMob = extractMobFromQuestUI()
-        if qMob then add(qMob) end
-    end
+	if Config.UseQuestName then
+		local qMob = extractMobFromQuestUI()
+		if qMob then add(qMob) end
+	end
 
-    if Config.TargetMob then
-        if type(Config.TargetMob) == "string" then
-            add(Config.TargetMob)
-        elseif type(Config.TargetMob) == "table" then
-            for _, v in ipairs(Config.TargetMob) do add(v) end
-        end
-    end
+	if Config.TargetMob then
+		if type(Config.TargetMob) == "string" then
+			add(Config.TargetMob)
+		elseif type(Config.TargetMob) == "table" then
+			for _, v in ipairs(Config.TargetMob) do add(v) end
+		end
+	end
 
-    local expanded, eSeen = {}, {}
-    local function addExp(n)
-        local low = string.lower(n)
-        if not eSeen[low] then eSeen[low] = true; table.insert(expanded, low) end
-    end
-    for _, n in ipairs(names) do
-        local vars = getNormalizedVariants(n)
-        for v in pairs(vars) do addExp(v) end
-        for en, vns in pairs(VN_MOB_MAP) do
-            local matched = false
-            for vn in pairs(vars) do
-                if string.lower(en) == vn then matched = true; break end
-                for _, vn2 in ipairs(vns) do
-                    if string.lower(vn2) == vn then matched = true; break end
-                end
-                if matched then break end
-            end
-            if matched then
-                addExp(en)
-                for _, vn2 in ipairs(vns) do addExp(vn2) end
-                break
-            end
-        end
-    end
-    return expanded
+	local expanded, eSeen = {}, {}
+	local function addExp(n)
+		local low = string.lower(n)
+		if not eSeen[low] then eSeen[low] = true; table.insert(expanded, low) end
+	end
+	for _, n in ipairs(names) do
+		local vars = getNormalizedVariants(n)
+		for v in pairs(vars) do addExp(v) end
+		for en, vns in pairs(VN_MOB_MAP) do
+			local matched = false
+			for vn in pairs(vars) do
+				if string.lower(en) == vn then matched = true; break end
+				for _, vn2 in ipairs(vns) do
+					if string.lower(vn2) == vn then matched = true; break end
+				end
+				if matched then break end
+			end
+			if matched then
+				addExp(en)
+				for _, vn2 in ipairs(vns) do addExp(vn2) end
+				break
+			end
+		end
+	end
+	return expanded
 end
 
 local function isNameMatch(mobName, targets)
-    if isBossName(mobName) then return false end
-    local low = string.lower(mobName)
-    local mobVars = getNormalizedVariants(mobName)
-    for _, v in ipairs(targets) do
-        if low == v or mobVars[v] then return true end
-    end
-    return false
+	if isBossName(mobName) then return false end
+	local low = string.lower(mobName)
+	local mobVars = getNormalizedVariants(mobName)
+	for _, v in ipairs(targets) do
+		if low == v or mobVars[v] then return true end
+	end
+	return false
 end
 
 local function getPlayerRoot()
-    local c = LP.Character
-    if not c then return nil, nil end
-    local h = c:FindFirstChildOfClass("Humanoid")
-    local r = c:FindFirstChild("HumanoidRootPart")
-    if not h or not r or h.Health <= 0 then return nil, nil end
-    return c, r
+	local c = LP.Character
+	if not c then return nil, nil end
+	local h = c:FindFirstChildOfClass("Humanoid")
+	local r = c:FindFirstChild("HumanoidRootPart")
+	if not h or not r or h.Health <= 0 then return nil, nil end
+	return c, r
 end
 
--- Kéo 1 mob về vị trí đích, giữ nguyên Y gốc, đặt PlatformStand để không rơi/không bay
+--// Tắt/khôi phục CanCollide cho toàn bộ BasePart của quái
+local function setMobCanCollide(mob, enabled)
+	if not mob or not mob.Parent then return end
+	if enabled == false then
+		_savedCollide[mob] = _savedCollide[mob] or {}
+		for _, desc in ipairs(mob:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				if _savedCollide[mob][desc] == nil then
+					_savedCollide[mob][desc] = desc.CanCollide
+				end
+				pcall(function()
+					desc.CanCollide = false
+				end)
+			end
+		end
+	else
+		local map = _savedCollide[mob]
+		if map then
+			for part, oldVal in pairs(map) do
+				if part and part.Parent and part:IsA("BasePart") then
+					pcall(function()
+						part.CanCollide = oldVal
+					end)
+				end
+			end
+			_savedCollide[mob] = nil
+		end
+	end
+end
+
+--// Gắn hoặc cập nhật BodyVelocity trên HumanoidRootPart
+local function setRootBodyVelocity(root, velocityVec)
+	if not root or not root.Parent then return end
+
+	local bv = _bodyVelocities[root]
+	if not bv or not bv.Parent or bv.Parent ~= root then
+		if bv then
+			pcall(function()
+				bv:Destroy()
+			end)
+		end
+		bv = Instance.new("BodyVelocity")
+		bv.Name = "GompBodyVelocity"
+		bv.MaxForce = Vector3.new(Config.MaxForce, Config.MaxForce, Config.MaxForce)
+		bv.P = 1250
+		bv.Parent = root
+		_bodyVelocities[root] = bv
+	end
+
+	pcall(function()
+		bv.Velocity = velocityVec
+	end)
+end
+
+local function clearRootBodyVelocity(root)
+	local bv = _bodyVelocities[root]
+	if bv then
+		if bv.Parent then
+			pcall(function()
+				bv:Destroy()
+			end)
+		end
+		_bodyVelocities[root] = nil
+	end
+end
+
+local function cleanupSingleMob(mob)
+	if not mob then return end
+	local mr = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+	if mr then
+		clearRootBodyVelocity(mr)
+	end
+	setMobCanCollide(mob, true)
+end
+
+local function cleanupAllMobs()
+	for root in pairs(_bodyVelocities) do
+		clearRootBodyVelocity(root)
+	end
+	for mob in pairs(_savedCollide) do
+		setMobCanCollide(mob, true)
+	end
+end
+
+--// Kéo 1 mob về vị trí đích bằng BodyVelocity + tắt CanCollide + khoá vật lý
 local function pullMobFlat(mob, targetXZ, targetY)
-    local mr = mob:FindFirstChild("HumanoidRootPart")
-    local mh = mob:FindFirstChildOfClass("Humanoid")
-    if not mr then return end
+	local mr = mob:FindFirstChild("HumanoidRootPart")
+	local mh = mob:FindFirstChildOfClass("Humanoid")
+	if not mr then return end
 
-    local cur = mr.Position
-    local targetPos = Vector3.new(targetXZ.X, targetY or cur.Y, targetXZ.Z)
+	setMobCanCollide(mob, false)
 
-    local delta = targetPos - cur
-    local dist = delta.Magnitude
-    if dist < 1.5 then return end
+	local cur = mr.Position
+	local targetPos = Vector3.new(targetXZ.X, targetY or cur.Y, targetXZ.Z)
+	local delta = targetPos - cur
+	local dist = delta.Magnitude
 
-    local step = delta
-    if dist > Config.StepSize then
-        step = delta.Unit * Config.StepSize
-    end
+	if dist > 1.5 then
+		local direction = delta.Unit
+		local speed = (dist > Config.PullThreshold) and Config.PullSpeed or Config.HoldSpeed
+		setRootBodyVelocity(mr, direction * speed)
+	else
+		setRootBodyVelocity(mr, Vector3.zero)
+	end
 
-    local newPos = cur + step
-    newPos = Vector3.new(newPos.X, cur.Y, newPos.Z)
-
-    pcall(function()
-        mob:PivotTo(CFrame.new(newPos))
-    end)
-
-    -- Khoá vật lý để quái không bị server kéo về / không bay lên trời
-    if mh then
-        pcall(function()
-            mh.PlatformStand = true
-            mh.WalkSpeed = 0
-        end)
-    end
+	-- Khoá vật lý để quái không bị rơi tự do / bay loạn khi kéo
+	if mh then
+		pcall(function()
+			mh.PlatformStand = true
+			mh.WalkSpeed = 0
+		end)
+	end
 end
 
 local function gatherLoop()
-    local lastDebug = 0
-    while _running do
-        task.wait(Config.Interval)
+	local lastDebug = 0
+	while _running do
+		task.wait(Config.Interval)
 
-        local char, hrp = getPlayerRoot()
-        if char and hrp then
-            local targets = getTargetNames()
-            local enemies = WS:FindFirstChild("Enemies")
-            if enemies and #targets > 0 then
-                local validList = {}
-                for _, mob in ipairs(enemies:GetChildren()) do
-                    if isNameMatch(mob.Name, targets) then
-                        local mr = mob:FindFirstChild("HumanoidRootPart")
-                        local mh = mob:FindFirstChildOfClass("Humanoid")
-                        if mr and mh and mh.Health > 0 then
-                            local d = (mr.Position - hrp.Position).Magnitude
-                            table.insert(validList, { mob = mob, root = mr, dist = d })
-                        end
-                    end
-                end
+		local char, hrp = getPlayerRoot()
+		if char and hrp then
+			local targets = getTargetNames()
+			local enemies = WS:FindFirstChild("Enemies")
+			if enemies and #targets > 0 then
+				local validList = {}
+				local activeSet = {}
 
-                if #validList > Config.MaxMobs then
-                    while #validList > Config.MaxMobs do
-                        table.remove(validList)
-                    end
-                end
+				for _, mob in ipairs(enemies:GetChildren()) do
+					if isNameMatch(mob.Name, targets) then
+						local mr = mob:FindFirstChild("HumanoidRootPart")
+						local mh = mob:FindFirstChildOfClass("Humanoid")
+						if mr and mh and mh.Health > 0 then
+							local d = (mr.Position - hrp.Position).Magnitude
+							table.insert(validList, { mob = mob, root = mr, dist = d })
+						end
+					end
+				end
 
-                if #validList > 0 then
-                    table.sort(validList, function(a, b) return a.dist < b.dist end)
-                    local anchor = validList[1]
-                    local anchorPos = anchor.root.Position
+				if #validList > Config.MaxMobs then
+					while #validList > Config.MaxMobs do
+						table.remove(validList)
+					end
+				end
 
-                    for i = 2, #validList do
-                        local item = validList[i]
-                        local angle = (i / #validList) * math.pi * 2
-                        local destXZ = Vector3.new(
-                            anchorPos.X + math.cos(angle) * Config.GatherRadius,
-                            0,
-                            anchorPos.Z + math.sin(angle) * Config.GatherRadius
-                        )
-                        pullMobFlat(item.mob, destXZ, item.root.Position.Y)
-                    end
+				for _, item in ipairs(validList) do
+					activeSet[item.mob] = true
+				end
 
-                    if Config.ShowDebug and os.clock() - lastDebug > 2 then
-                        lastDebug = os.clock()
-                        print(string.format("[GOM] Mốc: %s | Kéo %d con sát nhau",
-                            anchor.mob.Name, #validList - 1))
-                    end
-                end
-            end
-        end
-    end
+				-- Khôi phục CanCollide và xóa BodyVelocity cho các mob không còn trong nhóm gom
+				for mob in pairs(_savedCollide) do
+					if not activeSet[mob] then
+						cleanupSingleMob(mob)
+					end
+				end
+
+				if #validList > 0 then
+					table.sort(validList, function(a, b) return a.dist < b.dist end)
+					local anchor = validList[1]
+					local anchorPos = anchor.root.Position
+
+					for i = 2, #validList do
+						local item = validList[i]
+						local angle = (i / #validList) * math.pi * 2
+						local destXZ = Vector3.new(
+							anchorPos.X + math.cos(angle) * Config.GatherRadius,
+							0,
+							anchorPos.Z + math.sin(angle) * Config.GatherRadius
+						)
+						pullMobFlat(item.mob, destXZ, item.root.Position.Y)
+					end
+
+					if Config.ShowDebug and os.clock() - lastDebug > 2 then
+						lastDebug = os.clock()
+						print(string.format("[GOM] Mốc: %s | BodyVelocity kéo %d con sát nhau",
+							anchor.mob.Name, #validList - 1))
+					end
+				end
+			else
+				cleanupAllMobs()
+			end
+		end
+	end
+
+	cleanupAllMobs()
 end
 
 local Module = {}
 
 function Module.Start(override)
-    if override then
-        for k, v in pairs(override) do
-            if Config[k] ~= nil then Config[k] = v end
-        end
-    end
-    if _running then return Module end
-    _running = true
-    Config.Active = true
-    _thread = task.spawn(gatherLoop)
-    return Module
+	if override then
+		for k, v in pairs(override) do
+			if Config[k] ~= nil then Config[k] = v end
+		end
+	end
+	if _running then return Module end
+	_running = true
+	Config.Active = true
+	_thread = task.spawn(gatherLoop)
+	return Module
 end
 
 function Module.Stop()
-    _running = false
-    Config.Active = false
-    if _thread then
-        pcall(task.cancel, _thread)
-        _thread = nil
-    end
+	_running = false
+	Config.Active = false
+	if _thread then
+		pcall(task.cancel, _thread)
+		_thread = nil
+	end
+	cleanupAllMobs()
 end
 
 function Module.SetConfig(cfg)
-    if not cfg then return end
-    for k, v in pairs(Config) do
-        if Config[k] ~= nil then Config[k] = v end
-    end
+	if not cfg then return end
+	for k, v in pairs(cfg) do
+		if Config[k] ~= nil then Config[k] = v end
+	end
 end
 
 function Module.GetConfig()
-    local cp = {}
-    for k, v in pairs(Config) do cp[k] = v end
-    return cp
+	local cp = {}
+	for k, v in pairs(Config) do cp[k] = v end
+	return cp
 end
 
 function Module.IsRunning() return _running end
