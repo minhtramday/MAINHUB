@@ -13,6 +13,7 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local BASE_URL = "https://raw.githubusercontent.com/minhtramday/MAINHUB/refs/heads/main/"
+local MENU_ICON_85H = "rbxassetid://109918862484063"
 
 local function safeLoad(url, name)
     local ok, res = pcall(function()
@@ -25,7 +26,7 @@ local function safeLoad(url, name)
     return res
 end
 
-local NovaUI     = safeLoad("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua", "NovaUI")
+local NovaUI     = safeLoad("https://raw.githubusercontent.com/minhtramday/Blox-fruit/refs/heads/main/NovaUILibrary.lua?t=85h_menu", "NovaUI")
 local AttackNear = safeLoad(BASE_URL .. "attack.txt", "attack.txt")
 local Teleport   = safeLoad(BASE_URL .. "teleport.txt", "teleport.txt")
 local AutoFarm   = safeLoad(BASE_URL .. "autofam.txt", "autofam.txt")
@@ -46,10 +47,11 @@ local Win = NovaUI.CreateWindow({
     ToggleKey = Enum.KeyCode.RightShift,
     BlurEnabled = true,
     Size = UDim2.fromOffset(520, 340),
+    MenuIcon = MENU_ICON_85H,
 })
 
 ------------------------------------------------------------
--- TỰ ĐỘNG THU NHỎ MENU CHO MOBILE
+-- TỰ ĐỘNG THU NHỎ MENU CHO MOBILE + GẮN ICON 85H VÀO NÚT NỔI
 ------------------------------------------------------------
 task.spawn(function()
     task.wait(0.2)
@@ -72,8 +74,48 @@ task.spawn(function()
 
     local floatBtn = ui and ui:FindFirstChild("FloatingToggle")
     if floatBtn then
-        floatBtn.Size = UDim2.fromOffset(36, 36)
-        floatBtn.TextSize = 16
+        floatBtn.Size = UDim2.fromOffset(44, 44)
+        floatBtn.Text = ""
+        floatBtn.BackgroundTransparency = 1
+        floatBtn.ClipsDescendants = true
+
+        local corner = floatBtn:FindFirstChildOfClass("UICorner")
+        if not corner then
+            corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(1, 0)
+            corner.Parent = floatBtn
+        end
+
+        local iconImg = floatBtn:FindFirstChild("MenuIcon85H")
+        if not iconImg then
+            iconImg = Instance.new("ImageLabel")
+            iconImg.Name = "MenuIcon85H"
+            iconImg.Size = UDim2.fromScale(1, 1)
+            iconImg.Position = UDim2.fromScale(0, 0)
+            iconImg.BackgroundTransparency = 1
+            iconImg.ScaleType = Enum.ScaleType.Crop
+            iconImg.ZIndex = (floatBtn.ZIndex or 1) + 1
+            iconImg.Parent = floatBtn
+        end
+        iconImg.Image = MENU_ICON_85H
+
+        local fallbackText = floatBtn:FindFirstChild("Fallback85H")
+        if not fallbackText then
+            fallbackText = Instance.new("TextLabel")
+            fallbackText.Name = "Fallback85H"
+            fallbackText.Size = UDim2.fromScale(1, 1)
+            fallbackText.BackgroundTransparency = 1
+            fallbackText.Text = "85H"
+            fallbackText.Font = Enum.Font.GothamBlack
+            fallbackText.TextSize = 12
+            fallbackText.TextColor3 = Color3.fromRGB(245, 247, 255)
+            fallbackText.ZIndex = (floatBtn.ZIndex or 1) + 2
+            fallbackText.Parent = floatBtn
+        end
+        fallbackText.Visible = not iconImg.IsLoaded
+        iconImg:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+            fallbackText.Visible = not iconImg.IsLoaded
+        end)
     end
 end)
 
@@ -169,7 +211,7 @@ InfoTab:AddSection("Thông Tin Script")
 InfoTab:AddLabel("MAINHUB - Blox Fruits")
 InfoTab:AddLabel("Phiên bản: 4.2.0")
 InfoTab:AddLabel("Phím ẩn/hiện: RightShift (PC)")
-InfoTab:AddLabel("Mobile: bấm nút chữ M góc trái")
+InfoTab:AddLabel("Mobile: bấm nút 85H góc trái")
 
 InfoTab:AddSection("Thông Tin Người Chơi")
 local playerInfoLabel = InfoTab:AddLabel("Đang tải thông tin...")
@@ -194,7 +236,7 @@ end
 
 InfoTab:AddButton({
     Name = "Ẩn Menu",
-    Description = "Ẩn bảng điều khiển (bấm nút M để mở lại)",
+    Description = "Ẩn bảng điều khiển (bấm nút 85H để mở lại)",
     Callback = function() Win:SetVisible(false) end,
 })
 
