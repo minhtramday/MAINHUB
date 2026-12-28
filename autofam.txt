@@ -1,8 +1,8 @@
 -- ============================================================
--- MAINHUB - AUTO FARM LEVEL (SEA 1 - SONG NGỮ VIỆT/ANH)
+-- MAINHUB - AUTO FARM LEVEL (SEA 1 - VIỆT/ANH - FIX PLURAL)
 -- File: autofam.txt
--- Version: 11.0.0
--- Hỗ trợ: Lv 1 → 700 (Sea 1) + tên Việt chuẩn 100%
+-- Version: 11.1.0
+-- Hỗ trợ: Lv 1 → 699 + tự động bỏ chữ "s" số nhiều (Snowmans/Snowman)
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -105,7 +105,7 @@ local function dlog(msg, important)
 end
 
 -- ============================================================
--- BẢNG MAP TÊN QUÁI VIỆT <-> ANH (SEA 1 ĐẦY ĐỦ 1 → 700)
+-- BẢNG MAP TÊN QUÁI VIỆT <-> ANH (SEA 1 ĐẦY ĐỦ)
 -- ============================================================
 local VN_MOB_MAP = {
     ["Bandit"]              = {"Cướp", "Tên cướp", "Cướp biển", "Tên Cướp"},
@@ -311,17 +311,29 @@ local function extractMobNameFromText(text)
     return nil
 end
 
+local function normalizePlural(n)
+    if not n or n == "" then return nil end
+    local low = string.lower(n)
+    if low:sub(-1) == "s" then
+        return low:sub(1, -2)
+    end
+    return nil
+end
+
 local function findQuestByProgressText(progText)
     if not progText then return nil end
     local mobText = extractMobNameFromText(progText)
     if not mobText then return nil end
     local lowMob = string.lower(mobText)
+    local lowSing = normalizePlural(mobText)
 
     for _, q in ipairs(Quests) do
-        if string.lower(q.mob) == lowMob then return q end
+        local qLow = string.lower(q.mob)
+        if qLow == lowMob or (lowSing and qLow == lowSing) then return q end
         if VN_MOB_MAP[q.mob] then
             for _, vn in ipairs(VN_MOB_MAP[q.mob]) do
-                if string.lower(vn) == lowMob then return q end
+                local vnLow = string.lower(vn)
+                if vnLow == lowMob or (lowSing and vnLow == lowSing) then return q end
             end
         end
     end
@@ -334,6 +346,8 @@ local function buildValidNames(q, prog)
         if not n or n == "" then return end
         local low = string.lower(n)
         if not seen[low] then seen[low] = true; table.insert(exact, low) end
+        local sing = normalizePlural(n)
+        if sing and not seen[sing] then seen[sing] = true; table.insert(exact, sing) end
     end
     local function addContains(n)
         if n and n ~= "" then table.insert(contains, string.lower(n)) end
@@ -351,7 +365,10 @@ local function buildValidNames(q, prog)
             addExact(ex)
             for en, vns in pairs(VN_MOB_MAP) do
                 for _, v in ipairs(vns) do
-                    if string.lower(v) == string.lower(ex) then
+                    local vLow = string.lower(v)
+                    local exLow = string.lower(ex)
+                    local exSing = normalizePlural(ex)
+                    if vLow == exLow or (exSing and vLow == exSing) then
                         addExact(en)
                         for _, v2 in ipairs(vns) do addExact(v2) end
                         break
@@ -377,13 +394,15 @@ local function findNearestValidMob(originPos, exact, contains)
             local dist = (mr.Position - originPos).Magnitude
             local isEx = false
             for _, v in ipairs(exact) do
-                if low == v then isEx = true; break end
+                if low == v or (v:sub(-1) == "s" and low == v:sub(1, -2)) then
+                    isEx = true; break
+                end
             end
             if isEx then
                 if dist < dExact then dExact = dist; bestExact = mob end
             elseif not isBossName(mob.Name) then
                 for _, v in ipairs(contains) do
-                    if #v >= 4 and string.find(low, v, 1, true) then
+                    if #v >= 4 and (string.find(low, v, 1, true) or string.find(v, low, 1, true)) then
                         if dist < dOther then dOther = dist; bestOther = mob end
                         break
                     end
