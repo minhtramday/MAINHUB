@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP 2D OVERLAY (ULTRA LIGHTWEIGHT MOBILE)
+-- MAINHUB - FEATURE: ESP 2D OVERLAY (FIXED LOAD)
 -- File: esp.txt
--- Version: 4.2.0
+-- Version: 4.3.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -31,26 +31,38 @@ local _running = false
 local _thread = nil
 local _pool = {}
 
-local _screen = PG:FindFirstChild("MH_ESP_Overlay")
-if not _screen then
+-- ============================================================
+-- SCREEN GUI (khởi tạo an toàn, khai báo local đầy đủ)
+-- ============================================================
+local _screen = nil
+local _layer = nil
+
+pcall(function()
+    local old = PG:FindFirstChild("MH_ESP_Overlay")
+    if old then old:Destroy() end
     _screen = Instance.new("ScreenGui")
     _screen.Name = "MH_ESP_Overlay"
     _screen.ResetOnSpawn = false
     _screen.IgnoreGuiInset = true
     _screen.DisplayOrder = 999
     _screen.Parent = PG
-end
 
-local _layer = _screen:FindFirstChild("Layer")
-if not _layer then
     _layer = Instance.new("Frame")
     _layer.Name = "Layer"
     _layer.Size = UDim2.fromScale(1, 1)
     _layer.BackgroundTransparency = 1
     _layer.PointerEnabled = false
     _layer.Parent = _screen
+end)
+
+if not _screen or not _layer then
+    warn("[ESP] Không tạo được ScreenGui")
+    return {}
 end
 
+-- ============================================================
+-- POOL LABEL
+-- ============================================================
 local function createLabel()
     local frame = Instance.new("Frame")
     frame.BackgroundTransparency = 1
@@ -121,11 +133,18 @@ end
 local function placeLabel(obj, worldPos, color, text, healthRatio)
     local cam = WS.CurrentCamera
     if not cam then releaseLabel(obj); return end
-    local screenPos, onScreen = cam:WorldToViewportPoint(worldPos)
+
+    local ok, screenPos, onScreen = pcall(function()
+        local sp, on = cam:WorldToViewportPoint(worldPos)
+        return sp, on
+    end)
+    if not ok or not screenPos then releaseLabel(obj); return end
+
     if not onScreen or screenPos.Z <= 0 then
         releaseLabel(obj)
         return
     end
+
     obj.frame.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
     obj.label.Text = text
     obj.label.TextColor3 = color
@@ -137,6 +156,9 @@ local function placeLabel(obj, worldPos, color, text, healthRatio)
     end
 end
 
+-- ============================================================
+-- SCAN
+-- ============================================================
 local function scanEnemies(myPos)
     local list = {}
     local enemies = WS:FindFirstChild("Enemies")
@@ -250,6 +272,9 @@ local function scanIslands(myPos)
     return list
 end
 
+-- ============================================================
+-- UPDATE LOOP
+-- ============================================================
 local function updateAll()
     local myPos = getPlayerPos()
     if not myPos then releaseAllLabels(); return end
@@ -322,6 +347,9 @@ local function espLoop()
     end
 end
 
+-- ============================================================
+-- API
+-- ============================================================
 local Module = {}
 
 function Module.Start(override)
