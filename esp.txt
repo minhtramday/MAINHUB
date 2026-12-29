@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP 2D OVERLAY (FIXED HIỂN THỊ 100%)
+-- MAINHUB - FEATURE: ESP 2D OVERLAY (FIX HIỂN THỊ 100%)
 -- File: esp.txt
--- Version: 4.5.0
+-- Version: 4.6.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -31,10 +31,10 @@ local Config = {
 local _running = false
 local _thread = nil
 local _pool = {}
-
 local _screen = nil
 local _layer = nil
 
+-- Tạo ScreenGui
 pcall(function()
     local old = PG:FindFirstChild("MH_ESP_Overlay")
     if old then old:Destroy() end
@@ -134,13 +134,11 @@ end
 local function placeLabel(obj, worldPos, color, text, healthRatio)
     local cam = WS.CurrentCamera
     if not cam then releaseLabel(obj); return end
-
     local screenPos, onScreen = cam:WorldToViewportPoint(worldPos)
     if screenPos.Z <= 0 then
         releaseLabel(obj)
         return
     end
-
     obj.frame.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
     obj.label.Text = text
     obj.label.TextColor3 = color
@@ -152,6 +150,7 @@ local function placeLabel(obj, worldPos, color, text, healthRatio)
     end
 end
 
+-- Scan functions
 local function scanEnemies(myPos)
     local list = {}
     local enemies = WS:FindFirstChild("Enemies")
