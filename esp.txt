@@ -1,18 +1,16 @@
 -- ============================================================
 -- MAINHUB - FEATURE: ESP 2D OVERLAY (ULTRA LIGHTWEIGHT MOBILE)
 -- File: esp.txt
--- Version: 4.0.0 (Chiếu 3D -> 2D, tái sử dụng label, không tạo GUI vào model)
+-- Version: 4.2.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
 local WS = game:GetService("Workspace")
-local RunService = game:GetService("RunService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
-local Camera = workspace.CurrentCamera
 
 local Config = {
     Active       = false,
@@ -31,31 +29,28 @@ local Config = {
 
 local _running = false
 local _thread = nil
-local _pool = {}      -- pool of reusable labels
-local _active = {}    -- currently displayed labels
+local _pool = {}
 
--- ============================================================
--- SCREEN GUI (tạo 1 lần duy nhất)
--- ============================================================
 local _screen = PG:FindFirstChild("MH_ESP_Overlay")
-if _screen then _screen:Destroy() end
-_screen = Instance.new("ScreenGui")
-_screen.Name = "MH_ESP_Overlay"
-_screen.ResetOnSpawn = false
-_screen.IgnoreGuiInset = true
-_screen.DisplayOrder = 999
-_screen.Parent = PG
+if not _screen then
+    _screen = Instance.new("ScreenGui")
+    _screen.Name = "MH_ESP_Overlay"
+    _screen.ResetOnSpawn = false
+    _screen.IgnoreGuiInset = true
+    _screen.DisplayOrder = 999
+    _screen.Parent = PG
+end
 
-local _layer = Instance.new("Frame")
-_layer.Name = "Layer"
-_layer.Size = UDim2.fromScale(1, 1)
-_layer.BackgroundTransparency = 1
-_layer.PointerEnabled = false
-_layer.Parent = _screen
+local _layer = _screen:FindFirstChild("Layer")
+if not _layer then
+    _layer = Instance.new("Frame")
+    _layer.Name = "Layer"
+    _layer.Size = UDim2.fromScale(1, 1)
+    _layer.BackgroundTransparency = 1
+    _layer.PointerEnabled = false
+    _layer.Parent = _screen
+end
 
--- ============================================================
--- POOL LABEL
--- ============================================================
 local function createLabel()
     local frame = Instance.new("Frame")
     frame.BackgroundTransparency = 1
@@ -105,30 +100,32 @@ local function acquireLabel()
 end
 
 local function releaseLabel(obj)
+    if not obj then return end
     obj.visible = false
-    obj.frame.Visible = false
+    if obj.frame then obj.frame.Visible = false end
 end
 
 local function releaseAllLabels()
     for _, obj in ipairs(_pool) do
-        obj.visible = false
-        obj.frame.Visible = false
+        releaseLabel(obj)
     end
 end
 
--- ============================================================
--- CHIẾU 3D -> 2D VÀ ĐẶT LABEL
--- ============================================================
-local function placeLabel(obj, worldPos, color, text, healthRatio)
-    local cam = workspace.CurrentCamera
-    if not cam then releaseLabel(obj); return end
+local function getPlayerPos()
+    local char = LP.Character
+    if not char then return nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    return hrp and hrp.Position or nil
+end
 
+local function placeLabel(obj, worldPos, color, text, healthRatio)
+    local cam = WS.CurrentCamera
+    if not cam then releaseLabel(obj); return end
     local screenPos, onScreen = cam:WorldToViewportPoint(worldPos)
     if not onScreen or screenPos.Z <= 0 then
         releaseLabel(obj)
         return
     end
-
     obj.frame.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
     obj.label.Text = text
     obj.label.TextColor3 = color
@@ -138,16 +135,6 @@ local function placeLabel(obj, worldPos, color, text, healthRatio)
     else
         obj.barBg.Visible = false
     end
-end
-
--- ============================================================
--- DỮ LIỆU QUÉT
--- ============================================================
-local function getPlayerPos()
-    local char = LP.Character
-    if not char then return nil end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    return hrp and hrp.Position or nil
 end
 
 local function scanEnemies(myPos)
@@ -263,14 +250,10 @@ local function scanIslands(myPos)
     return list
 end
 
--- ============================================================
--- VÒNG LẶP UPDATE (chỉ update vị trí label, KHÔNG tạo mới GUI)
--- ============================================================
 local function updateAll()
     local myPos = getPlayerPos()
     if not myPos then releaseAllLabels(); return end
 
-    -- Dùng danh sách chung để gom cả 6 loại rồi render
     local allItems = {}
 
     if Config.ShowEnemies then
@@ -310,13 +293,11 @@ local function updateAll()
         end
     end
 
-    -- Sắp xếp theo khoảng cách để ưu tiên gần
     table.sort(allItems, function(a, b) return a.dist < b.dist end)
 
-    -- Cập nhật label: tái sử dụng pool, không destroy/tạo
     local used = 0
     for _, item in ipairs(allItems) do
-        if used >= 100 then break end -- giới hạn cứng 100 label trên màn hình
+        if used >= 100 then break end
         used = used + 1
         local obj = acquireLabel()
         local txt = item.name
@@ -324,7 +305,6 @@ local function updateAll()
         placeLabel(obj, item.pos + Vector3.new(0, 3, 0), item.color, txt, item.health)
     end
 
-    -- Ẩn các label dư
     for i = used + 1, #_pool do
         releaseLabel(_pool[i])
     end
@@ -342,9 +322,6 @@ local function espLoop()
     end
 end
 
--- ============================================================
--- API
--- ============================================================
 local Module = {}
 
 function Module.Start(override)
