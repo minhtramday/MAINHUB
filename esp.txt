@@ -1,7 +1,7 @@
 -- ============================================================
--- MAINHUB - FEATURE: ESP 2D OVERLAY (FIXED LOAD)
+-- MAINHUB - FEATURE: ESP 2D OVERLAY (FIXED HIỂN THỊ 100%)
 -- File: esp.txt
--- Version: 4.3.0
+-- Version: 4.5.0
 -- ============================================================
 
 repeat task.wait() until game:IsLoaded()
@@ -25,15 +25,13 @@ local Config = {
     ShowHealth   = true,
     ShowDistance = true,
     MaxPerType   = 25,
+    Debug        = true,
 }
 
 local _running = false
 local _thread = nil
 local _pool = {}
 
--- ============================================================
--- SCREEN GUI (khởi tạo an toàn, khai báo local đầy đủ)
--- ============================================================
 local _screen = nil
 local _layer = nil
 
@@ -44,7 +42,8 @@ pcall(function()
     _screen.Name = "MH_ESP_Overlay"
     _screen.ResetOnSpawn = false
     _screen.IgnoreGuiInset = true
-    _screen.DisplayOrder = 999
+    _screen.DisplayOrder = 999999
+    _screen.Enabled = true
     _screen.Parent = PG
 
     _layer = Instance.new("Frame")
@@ -52,6 +51,7 @@ pcall(function()
     _layer.Size = UDim2.fromScale(1, 1)
     _layer.BackgroundTransparency = 1
     _layer.PointerEnabled = false
+    _layer.ZIndex = 999
     _layer.Parent = _screen
 end)
 
@@ -60,15 +60,13 @@ if not _screen or not _layer then
     return {}
 end
 
--- ============================================================
--- POOL LABEL
--- ============================================================
 local function createLabel()
     local frame = Instance.new("Frame")
     frame.BackgroundTransparency = 1
     frame.Size = UDim2.fromOffset(170, 38)
     frame.AnchorPoint = Vector2.new(0.5, 1)
     frame.Visible = false
+    frame.ZIndex = 1000
     frame.Parent = _layer
 
     local label = Instance.new("TextLabel")
@@ -78,6 +76,7 @@ local function createLabel()
     label.TextStrokeTransparency = 0.25
     label.TextScaled = true
     label.Font = Enum.Font.GothamBold
+    label.ZIndex = 1001
     label.Parent = frame
 
     local barBg = Instance.new("Frame")
@@ -85,12 +84,14 @@ local function createLabel()
     barBg.Position = UDim2.fromOffset(0, 22)
     barBg.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     barBg.BorderSizePixel = 0
+    barBg.ZIndex = 1001
     barBg.Parent = frame
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.fromScale(1, 1)
     bar.BackgroundColor3 = Color3.fromRGB(80, 255, 120)
     bar.BorderSizePixel = 0
+    bar.ZIndex = 1002
     bar.Parent = barBg
 
     return { frame = frame, label = label, barBg = barBg, bar = bar, visible = false }
@@ -134,13 +135,8 @@ local function placeLabel(obj, worldPos, color, text, healthRatio)
     local cam = WS.CurrentCamera
     if not cam then releaseLabel(obj); return end
 
-    local ok, screenPos, onScreen = pcall(function()
-        local sp, on = cam:WorldToViewportPoint(worldPos)
-        return sp, on
-    end)
-    if not ok or not screenPos then releaseLabel(obj); return end
-
-    if not onScreen or screenPos.Z <= 0 then
+    local screenPos, onScreen = cam:WorldToViewportPoint(worldPos)
+    if screenPos.Z <= 0 then
         releaseLabel(obj)
         return
     end
@@ -156,9 +152,6 @@ local function placeLabel(obj, worldPos, color, text, healthRatio)
     end
 end
 
--- ============================================================
--- SCAN
--- ============================================================
 local function scanEnemies(myPos)
     local list = {}
     local enemies = WS:FindFirstChild("Enemies")
@@ -272,9 +265,6 @@ local function scanIslands(myPos)
     return list
 end
 
--- ============================================================
--- UPDATE LOOP
--- ============================================================
 local function updateAll()
     local myPos = getPlayerPos()
     if not myPos then releaseAllLabels(); return end
@@ -347,9 +337,6 @@ local function espLoop()
     end
 end
 
--- ============================================================
--- API
--- ============================================================
 local Module = {}
 
 function Module.Start(override)
@@ -359,9 +346,11 @@ function Module.Start(override)
         end
     end
     Config.Active = true
+    if _screen then _screen.Enabled = true end
     if _running then return Module end
     _running = true
     _thread = task.spawn(espLoop)
+    if Config.Debug then print("[ESP] Started") end
     return Module
 end
 
